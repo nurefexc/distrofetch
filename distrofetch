@@ -539,6 +539,7 @@ progress_init() {
 # progress_item <phase> <percent> <id> <name> <index> <total> <bytes_done> <bytes_total>
 progress_item() {
   local phase=$1 pct=$2 id=$3 name=$4 idx=$5 total=$6 downloaded=$7 bytes_total=$8
+  # shellcheck disable=SC2016
   progress_patch '
     .overall.current_index = $idx
     | .overall.total_items = $total
@@ -556,6 +557,7 @@ progress_item() {
 progress_set_error() {
   local msg=$1
   LAST_ERROR=$msg
+  # shellcheck disable=SC2016
   progress_patch '
     .last_error = $err
     | if .current_item then .current_item.phase = "error" else . end
@@ -563,13 +565,16 @@ progress_set_error() {
 }
 
 progress_syncing() {
+  # shellcheck disable=SC2016
   progress_patch '
     .overall.percent = 100
     | if .current_item then .current_item.phase = "syncing" else . end
   '
 }
 
+# shellcheck disable=SC2329
 progress_finish() {
+  # shellcheck disable=SC2016
   progress_patch '
     .running = false
     | .overall.percent = 100
@@ -578,6 +583,7 @@ progress_finish() {
   ' --arg err "$LAST_ERROR"
 }
 
+# shellcheck disable=SC2329
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
