@@ -731,8 +731,13 @@ download_file() {
   local log="$RUNTIME_DIR/curl-$tag.log" wo="$RUNTIME_DIR/curl-$tag.writeout"
   local pid pct downloaded rc size code detail
 
-  rm -f -- "$dest" "$log" "$wo"
-  curl -fL --retry 2 --retry-delay 2 --connect-timeout 20 \
+  rm -f -- "$log" "$wo"
+  local -a curl_retry_opts=(--retry 5 --retry-delay 3 --retry-max-time 120)
+  # retry on transient HTTP/2/reset/network errors when supported
+  if curl --help all 2>/dev/null | grep -q -- '--retry-all-errors'; then
+    curl_retry_opts+=(--retry-all-errors)
+  fi
+  curl -fL -C - "${curl_retry_opts[@]}" --connect-timeout 20 \
     --speed-time 60 --speed-limit 1024 \
     -A "$DF_USER_AGENT" --progress-bar \
     -o "$dest" --write-out '%{size_download}\n%{http_code}\n' \
@@ -753,19 +758,19 @@ download_file() {
   if (( rc != 0 )); then
     detail=$(tail -c 400 "$log" 2>/dev/null | tr '\r' '\n' | tail -n 3 | tr '\n' ' ')
     ITEM_ERROR="download failed (curl exit $rc): $detail"
-    rm -f -- "$dest"
+    # keep partial file for resume on next run
     return 1
   fi
 
-  size=$(sed -n '1p' "$wo" 2>/dev/null)
   code=$(sed -n '2p' "$wo" 2>/dev/null)
-  [[ $size =~ ^[0-9]+$ ]] || size=0
   [[ $code =~ ^[0-9]+$ ]] || code=0
-  if [[ $code != 200 ]]; then
+  if [[ $code != 200 && $code != 206 ]]; then
     ITEM_ERROR="unexpected HTTP status while downloading: $code"
     rm -f -- "$dest"
     return 1
   fi
+  size=$(stat -c '%s' -- "$dest" 2>/dev/null || stat -f '%z' -- "$dest" 2>/dev/null || echo 0)
+  [[ $size =~ ^[0-9]+$ ]] || size=0
   if (( size <= 0 )); then
     ITEM_ERROR="downloaded file is empty"
     rm -f -- "$dest"
@@ -914,6 +919,7 @@ process_item() {
   url=$(jq -r '.url' <<<"$remote")
   sha256=$(jq -r '(.sha256 // .checksum // "") | ascii_downcase' <<<"$remote")
   case ${#sha256} in
+    32)  checksum_cmd=md5sum ;;
     64)  checksum_cmd=sha256sum ;;
     128) checksum_cmd=sha512sum ;;
     *)   ITEM_ERROR="unsupported checksum length for $name: ${#sha256}"; return 1 ;;

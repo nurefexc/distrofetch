@@ -77,13 +77,13 @@ df_fetch() {
 # Highest version from stdin (one version per line).
 df_latest_version() { sort -V | tail -n 1; }
 
-# Validate a driver check result. Requires all four fields and a SHA-256/SHA-512 hex string.
+# Validate a driver check result. Requires all four fields and a hex checksum (MD5/SHA-256/SHA-512).
 df_validate_check_json() {
   jq -e '
     (.version // "") != "" and
     (.filename // "") != "" and
     (.url // "") != "" and
-    (((.sha256 // .checksum // "")) | test("^[0-9a-fA-F]{64}$|^[0-9a-fA-F]{128}$"))
+    (((.sha256 // .checksum // "")) | test("^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{64}$|^[0-9a-fA-F]{128}$"))
   ' >/dev/null 2>&1
 }
 
