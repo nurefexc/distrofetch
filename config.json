@@ -366,6 +366,19 @@
       "destinations": [
         "~/isos/rescue"
       ]
+    },
+    {
+      "id": "antix-full",
+      "name": "antiX",
+      "driver": "antix",
+      "params": {
+        "edition": "full",
+        "arch": "x64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
