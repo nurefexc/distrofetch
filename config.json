@@ -629,6 +629,18 @@
       ]
     },
     {
+      "id": "solus-budgie",
+      "name": "Solus Budgie",
+      "driver": "solus",
+      "params": {
+        "edition": "Budgie"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",

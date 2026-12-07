@@ -149,6 +149,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `nobara` | `nobaraproject.org` download page | `.iso.sha256sum` |
 | `vanillaos` | GitHub releases API | `.sha256.txt` asset |
 | `tinycore` | `tinycorelinux.net` release listing | `.iso.md5.txt` (MD5) |
+| `solus` | `downloads.getsol.us` ISO releases | `.iso.sha256sum` |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 
