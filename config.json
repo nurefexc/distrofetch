@@ -565,6 +565,18 @@
       ]
     },
     {
+      "id": "zorin-lite",
+      "name": "Zorin OS Lite",
+      "driver": "zorin",
+      "params": {
+        "edition": "lite"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
