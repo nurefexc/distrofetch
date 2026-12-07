@@ -474,6 +474,20 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "tails",
+      "name": "Tails",
+      "driver": "tails",
+      "params": {
+        "channel": "stable",
+        "arch": "amd64",
+        "type": "iso"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/privacy"
+      ]
     }
   ]
 }

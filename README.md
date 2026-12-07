@@ -143,6 +143,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `proxmox` | `enterprise.proxmox.com/iso` | `SHA256SUMS` |
 | `almalinux` | `repo.almalinux.org` | `CHECKSUM` (SHA256) |
 | `rocky` | `download.rockylinux.org` | `CHECKSUM` (SHA256) |
+| `tails` | `tails.net` install JSON API | JSON `sha256` |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 
