@@ -6,6 +6,7 @@ _distrofetch() {
   local -a cmds opts
   cmds=(
     'run:Start synchronization'
+    'plan:Check remote versions and show what would change'
     'status:Show configured targets and installed versions'
     'list:Alias for status'
     'verify:Verify installed/cached ISO checksums against state'
@@ -20,6 +21,8 @@ _distrofetch() {
     '--short[Single-line xmobar-compatible status]'
     '--dry-run[Check versions only; no writes]'
     '--only[Process only selected target ID]:target id:'
+    '--tag[Process only targets with this tag]:tag:'
+    '--profile[Load config profile]:profile:'
     '--dest[Override configured destinations]:path:_files -/'
     '--config[Path to config.json]:file:_files'
     '--state[Path to state.json]:file:_files'

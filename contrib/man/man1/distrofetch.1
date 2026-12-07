@@ -1,0 +1,143 @@
+.TH DISTROFETCH 1 "2026-12-07" "distrofetch 0.1.0" "User Commands"
+.SH NAME
+distrofetch \- keep Linux distribution ISO images current in filesystem destinations
+.SH SYNOPSIS
+.B distrofetch
+.RI [ command ]
+.RI [ options ]
+.SH DESCRIPTION
+.B distrofetch
+checks configured Linux distribution image sources, downloads updated ISOs, verifies checksums, and copies them to configured filesystem destinations.
+It is driver-based: each distribution is implemented as a small shell driver.
+.PP
+Only official or original upstream sources configured by drivers are used.
+.SH COMMANDS
+.TP
+.B run
+Synchronize configured targets (default).
+.TP
+.B plan
+Check remote versions and show what would change without downloading or writing state.
+.TP
+.B status , list
+Show configured targets and installed versions.
+.TP
+.B verify
+Verify installed/cached ISO checksums against local state.
+.TP
+.B check , remote-status
+Check latest remote versions without downloading.
+.TP
+.B check-config
+Validate config and driver references without network access.
+.TP
+.B prune
+List or remove unreferenced .iso files in configured destinations and cache.
+.SH OPTIONS
+.TP
+.BR --only " " \fIID\fR
+Process only the given target ID. Repeatable.
+.TP
+.BR --tag " " \fITAG\fR
+Process only targets that contain the given tag. Repeatable.
+.TP
+.BR --profile " " \fINAME\fR
+Load config from \fI~/.config/distrofetch/profiles/NAME.json\fR (or a path).
+.TP
+.BR --dest " " \fIPATH\fR
+Override configured destinations. Repeatable.
+.TP
+.B --dry-run
+Check versions only; do not download, copy, or write state.
+.TP
+.BR --verify-signature [=\fIMODE\fR]
+Signature policy: \fIoff\fR, \fIwarn\fR, or \fIrequire\fR.
+.TP
+.BR --signature-policy " " \fIMODE\fR
+Same as --verify-signature=MODE.
+.TP
+.BR --gpg-keyring " " \fIPATH\fR
+Keyring file for signature verification.
+.TP
+.BR --config " " \fIPATH\fR
+Path to config.json.
+.TP
+.BR --state " " \fIPATH\fR
+Path to state.json.
+.TP
+.BR --cache-dir " " \fIPATH\fR
+Cache directory.
+.TP
+.BR --runtime-dir " " \fIPATH\fR
+Runtime directory for lock/progress files.
+.TP
+.B --json
+JSON output for supported commands.
+.TP
+.B --yes
+Confirm destructive actions (prune).
+.TP
+.B --version
+Show version.
+.TP
+.BR -h , --help
+Show help.
+.SH FILES
+.TP
+.I ~/.config/distrofetch/config.json
+Default user config (XDG).
+.TP
+.I ~/.config/distrofetch/profiles/*.json
+Named profile configs.
+.TP
+.I ~/.local/state/distrofetch/state.json
+Default state file.
+.TP
+.I ~/.cache/distrofetch/
+Default cache directory.
+.SH ENVIRONMENT
+.TP
+.B DISTROFETCH_CONFIG
+Config path override.
+.TP
+.B DISTROFETCH_STATE
+State path override.
+.TP
+.B DISTROFETCH_DRIVERS
+Driver directory override.
+.TP
+.B DISTROFETCH_CACHE_DIR
+Cache directory override.
+.TP
+.B DISTROFETCH_RUNTIME_DIR
+Runtime directory override.
+.SH EXAMPLES
+.TP
+Plan updates for rescue-tagged targets:
+.nf
+distrofetch plan --tag rescue
+.fi
+.TP
+Sync only selected targets to a mounted USB:
+.nf
+sudo distrofetch --only arch --only ubuntu-desktop --dest /mnt/usb/isos
+.fi
+.TP
+Use a profile config:
+.nf
+distrofetch --profile usb-rescue plan
+.fi
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Configuration, lock, or runtime error.
+.TP
+.B 2
+One or more targets failed.
+.SH LICENSE
+MIT
+.SH AUTHORS
+nurefexc
