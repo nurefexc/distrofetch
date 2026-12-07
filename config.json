@@ -537,6 +537,20 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "tinycore",
+      "name": "Tiny Core Linux",
+      "driver": "tinycore",
+      "params": {
+        "arch": "x86_64",
+        "flavor": "TinyCorePure64",
+        "series": "16.x"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
