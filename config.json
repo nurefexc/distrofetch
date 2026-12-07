@@ -434,6 +434,18 @@
       "destinations": [
         "~/isos/ubuntu"
       ]
+    },
+    {
+      "id": "proxmox-ve",
+      "name": "Proxmox VE",
+      "driver": "proxmox",
+      "params": {
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/infra"
+      ]
     }
   ]
 }
