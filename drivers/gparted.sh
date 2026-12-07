@@ -25,7 +25,7 @@ line=$(awk -v arch="$arch" 'BEGIN{found=0}
 read -r sha filename <<<"$line"
 
 version=${filename#gparted-live-}
-version=${version%-${arch}.iso}
+version=${version%-"${arch}".iso}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*(-[0-9]+)?$ ]] || df_die "cannot parse GParted version: $filename"
 [[ $sha =~ ^[0-9a-fA-F]{64}$ ]] || df_die "invalid SHA256 for GParted"
 

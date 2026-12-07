@@ -18,7 +18,7 @@ filename=$(printf '%s\n' "$page" \
 [[ -n $filename ]] || df_die "cannot detect SystemRescue ISO filename"
 
 version=${filename#systemrescue-}
-version=${version%-${arch}.iso}
+version=${version%-"${arch}".iso}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || df_die "cannot parse SystemRescue version"
 
 base="https://fastly-cdn.system-rescue.org/releases/${version}/"
