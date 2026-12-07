@@ -139,6 +139,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `antix` | SourceForge Final listing + README | `README.txt` (SHA256) |
 | `alpine` | `dl-cdn.alpinelinux.org` latest-releases.yaml | YAML `sha256` |
 | `void` | `repo-default.voidlinux.org/live/current` | `sha256sum.txt` |
+| `nixos` | `channels.nixos.org` release channels | `.iso.sha256` |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 

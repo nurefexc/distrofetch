@@ -406,6 +406,20 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "nixos-graphical",
+      "name": "NixOS",
+      "driver": "nixos",
+      "params": {
+        "channel": "latest",
+        "variant": "graphical",
+        "arch": "x86_64-linux"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
