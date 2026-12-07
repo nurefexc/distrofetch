@@ -603,6 +603,19 @@
       ]
     },
     {
+      "id": "fedora-silverblue",
+      "name": "Fedora Silverblue",
+      "driver": "fedora",
+      "params": {
+        "variant": "Silverblue",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
