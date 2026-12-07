@@ -1,0 +1,1194 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 nurefexc
+# distrofetch — keep ISO images current in arbitrary filesystem locations.
+#
+# Design rules:
+#   * One tool, plain-text config, composable CLI, no vendor-specific logic.
+#   * Every JSON write is atomic (tmp file + rename).
+#   * A single instance at a time (flock).
+#   * A failing distro or destination never aborts the rest of the run.
+#   * Adding a distro means adding one driver file plus one config entry.
+#   * Downloads are performed by one shared curl wrapper for every driver.
+
+set -uo pipefail
+
+VERSION="0.1.0"
+_self=${BASH_SOURCE[0]}
+if command -v readlink >/dev/null 2>&1; then
+  _resolved=$(readlink -f -- "$_self" 2>/dev/null || true)
+  [[ -n ${_resolved:-} ]] && _self=$_resolved
+fi
+SCRIPT_DIR=$(cd -- "$(dirname -- "$_self")" && pwd -P)
+# shellcheck source=lib/common.sh
+source "$SCRIPT_DIR/lib/common.sh"
+
+CONFIG_FILE=${DISTROFETCH_CONFIG:-"$SCRIPT_DIR/config.json"}
+STATE_FILE=${DISTROFETCH_STATE:-"$SCRIPT_DIR/state.json"}
+CACHE_DIR=${XDG_CACHE_HOME:-"$HOME/.cache"}/distrofetch
+RUNTIME_DIR=${XDG_RUNTIME_DIR:-"/run/user/$(id -u)"}/distrofetch
+DRIVER_DIR=${DISTROFETCH_DRIVERS:-"$SCRIPT_DIR/drivers"}
+LOCK_FILE="$RUNTIME_DIR/lock"
+PROGRESS_FILE="$RUNTIME_DIR/progress.json"
+
+MODE=run
+OUT_JSON=0
+OUT_SHORT=0
+DRY_RUN=0
+YES=0
+PROGRESS_INITIALIZED=0
+LAST_ERROR=""
+ITEM_ERROR=""
+ITEM_ID=""
+DRIVER_RESULT=""
+ACTIVE_CHILD_PID=""
+CHECK_WRITABLE=true
+MIN_FREE_MB=2048
+DEST_OVERRIDES=()
+ONLY_IDS=()
+RESOLVED_DESTINATIONS=()
+SIGNATURE_POLICY=off
+GPG_KEYRING=""
+COPIED_PATHS=()
+FAILED_COUNT=0
+OK_COUNT=0
+RUN_RESULTS='[]'
+
+usage() {
+  cat <<'EOF'
+Usage: distrofetch [command] [options]
+
+Commands:
+  run                     Start synchronization (default)
+  status, list            Show configured targets and installed versions
+  verify                  Verify installed/cached ISO checksums against state
+  check, remote-status    Check latest remote versions without downloading
+  check-config            Validate config and driver references without network
+  prune                   List/remove unreferenced .iso files in configured dirs/cache
+
+Progress queries:
+  --progress              Human-readable live status
+  --progress --json       Raw progress.json (for scripts)
+  --progress --short      Single-line xmobar-compatible status
+                          (empty string when idle)
+
+Options:
+  --only ID               Process only the given target ID (repeatable)
+  --dest PATH             Override configured destinations (repeatable)
+  --dry-run               Check versions only; no download, copy, or state write
+  --verify-signature[=MODE]  Signature policy: require|warn|off (default: require when flag is used)
+  --signature-policy MODE    Same as --verify-signature=MODE
+  --gpg-keyring PATH      Keyring file for signature verification (gpgv)
+  --config PATH           Path to config.json
+  --state PATH            Path to state.json
+  --cache-dir PATH        Local ISO cache directory
+  --runtime-dir PATH      Directory for the lock and progress.json (tmpfs recommended)
+  --json                  JSON output (for status/verify/check/progress/run)
+  --yes                   Confirm destructive actions (prune)
+  --version               Show version
+  -h, --help              Show this help
+
+Environment:
+  DISTROFETCH_CONFIG, DISTROFETCH_STATE, DISTROFETCH_DRIVERS
+  XDG_CACHE_HOME, XDG_RUNTIME_DIR
+EOF
+}
+
+need_value() {
+  if [[ $# -lt 2 || -z ${2:-} ]]; then
+    df_die "option $1 requires a value"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# CLI parsing
+# ---------------------------------------------------------------------------
+while (($#)); do
+  case $1 in
+    run) MODE=run ;;
+    status|list) MODE=status ;;
+    verify) MODE=verify ;;
+    check|remote-status) MODE=remote-status ;;
+    check-config|config-check) MODE=check-config ;;
+    prune) MODE=prune ;;
+    --progress) MODE=progress ;;
+    --json) OUT_JSON=1 ;;
+    --short) OUT_SHORT=1 ;;
+    --yes) YES=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    --verify-signature) SIGNATURE_POLICY=require ;;
+    --verify-signature=*) SIGNATURE_POLICY=${1#*=} ;;
+    --signature-policy) need_value "$@"; SIGNATURE_POLICY="$2"; shift ;;
+    --signature-policy=*) SIGNATURE_POLICY=${1#*=} ;;
+    --gpg-keyring) need_value "$@"; GPG_KEYRING="$2"; shift ;;
+    --gpg-keyring=*) GPG_KEYRING="${1#*=}" ;;
+    --only) need_value "$@"; ONLY_IDS+=("$2"); shift ;;
+    --only=*) ONLY_IDS+=("${1#*=}") ;;
+    --dest) need_value "$@"; DEST_OVERRIDES+=("$2"); shift ;;
+    --dest=*) DEST_OVERRIDES+=("${1#*=}") ;;
+    --config) need_value "$@"; CONFIG_FILE=$2; shift ;;
+    --config=*) CONFIG_FILE=${1#*=} ;;
+    --state) need_value "$@"; STATE_FILE=$2; shift ;;
+    --state=*) STATE_FILE=${1#*=} ;;
+    --cache-dir) need_value "$@"; CACHE_DIR=$2; shift ;;
+    --cache-dir=*) CACHE_DIR=${1#*=} ;;
+    --runtime-dir) need_value "$@"; RUNTIME_DIR=$2; shift ;;
+    --runtime-dir=*) RUNTIME_DIR=${1#*=} ;;
+    --version) printf 'distrofetch %s\n' "$VERSION"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    *) df_die "unknown option: $1 (see --help)" ;;
+  esac
+  shift
+done
+
+LOCK_FILE="$RUNTIME_DIR/lock"
+PROGRESS_FILE="$RUNTIME_DIR/progress.json"
+
+# ---------------------------------------------------------------------------
+# Prune old ISO files not referenced by current state (dry-run unless --yes)
+# ---------------------------------------------------------------------------
+if [[ $MODE == prune ]]; then
+  command -v jq >/dev/null 2>&1 || df_die "jq is required"
+  [[ -r $CONFIG_FILE ]] || df_die "cannot read config: $CONFIG_FILE"
+  state_json='{"installed":{}}'
+  if [[ -r $STATE_FILE ]] && jq -e . "$STATE_FILE" >/dev/null 2>&1; then state_json=$(cat -- "$STATE_FILE"); fi
+  mapfile -t known < <(jq -r '.installed[]?.filename // empty' <<<"$state_json" | sort -u)
+  is_known() {
+    local f=$1 k
+    for k in "${known[@]:-}"; do [[ -n $k && $k == "$f" ]] && return 0; done
+    return 1
+  }
+  # Collect candidate directories: destination dirs from config + cache dir
+  dirs=()
+  while IFS= read -r d; do
+    [[ -n $d ]] || continue
+    d=$(df_expand_path "$d")
+    [[ $d == *'{filename}'* ]] && d=$(dirname -- "${d//\{filename\}/dummy}")
+    [[ ${d,,} == *.iso ]] && d=$(dirname -- "$d")
+    dirs+=("$d")
+  done < <(jq -r '.destinations.default // empty, (.targets[]?.destinations[]? // empty)' "$CONFIG_FILE" 2>/dev/null)
+  dirs+=("$CACHE_DIR")
+  # uniq dirs
+  mapfile -t dirs < <(printf '%s\n' "${dirs[@]}" | awk 'NF && !seen[$0]++')
+  removed=0
+  while IFS= read -r dir; do
+    [[ -d $dir ]] || continue
+    while IFS= read -r f; do
+      [[ -n $f ]] || continue
+      base=$(basename -- "$f")
+      if [[ $base == *.part ]]; then
+        if (( YES )); then rm -f -- "$f" && printf 'removed: %s\n' "$f" && removed=$((removed+1))
+        else printf 'would-remove: %s\n' "$f"; fi
+        continue
+      fi
+      [[ $base == *.iso ]] || continue
+      if ! is_known "$base"; then
+        if (( YES )); then rm -f -- "$f" && printf 'removed: %s\n' "$f" && removed=$((removed+1))
+        else printf 'would-remove: %s\n' "$f"; fi
+      fi
+    done < <(find "$dir" -maxdepth 1 -type f \( -name '*.iso' -o -name '*.iso.part' \) 2>/dev/null | sort)
+  done < <(printf '%s\n' "${dirs[@]}")
+  (( YES )) && printf 'Removed %d file(s)\n' "$removed"
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Config validation (read-only, no network, no lock)
+# ---------------------------------------------------------------------------
+if [[ $MODE == check-config ]]; then
+  command -v jq >/dev/null 2>&1 || df_die "jq is required"
+  [[ -r $CONFIG_FILE ]] || df_die "cannot read config: $CONFIG_FILE"
+  if ! jq -e . "$CONFIG_FILE" >/dev/null 2>&1; then
+    df_die "invalid config: not valid JSON: $CONFIG_FILE"
+  fi
+  errors=0
+  warn() { printf 'WARN: %s\n' "$*" >&2; }
+  err()  { printf 'ERROR: %s\n' "$*" >&2; errors=$((errors+1)); }
+
+  if ! jq -e '.targets | type == "array"' "$CONFIG_FILE" >/dev/null 2>&1; then
+    err ".targets must be an array"
+  else
+    # duplicate IDs
+    dupes=$(jq -r '[.targets[].id // empty] | group_by(.)[] | select(length>1) | .[0]' "$CONFIG_FILE")
+    if [[ -n $dupes ]]; then
+      while IFS= read -r d; do [[ -n $d ]] && err "duplicate target id: $d"; done <<<"$dupes"
+    fi
+
+    idx=0
+    while IFS= read -r t; do
+      [[ -n $t ]] || continue
+      idx=$((idx+1))
+      id=$(jq -r '.id // ""' <<<"$t")
+      name=$(jq -r '.name // ""' <<<"$t")
+      driver=$(jq -r '.driver // ""' <<<"$t")
+      enabled=$(jq -r '.enabled // true' <<<"$t")
+      [[ -n $id ]] || err "target #$idx: missing id"
+      [[ -n $name ]] || err "target ${id:-#$idx}: missing name"
+      [[ -n $driver ]] || err "target ${id:-#$idx}: missing driver"
+      if [[ -n $driver ]]; then
+        if [[ $driver == */* ]]; then
+          dpath=$driver
+        else
+          dpath="$DRIVER_DIR/${driver}.sh"
+        fi
+        [[ -f $dpath ]] || err "target ${id:-#$idx}: driver not found: $dpath"
+        [[ ! -f $dpath || -x $dpath ]] || warn "target ${id:-#$idx}: driver is not executable: $dpath"
+      fi
+      if ! jq -e '.params == null or (.params | type == "object")' <<<"$t" >/dev/null 2>&1; then
+        err "target ${id:-#$idx}: params must be an object"
+      fi
+      if ! jq -e '.destinations == null or ((.destinations | type == "array") and all(.destinations[]; type == "string" and length > 0))' <<<"$t" >/dev/null 2>&1; then
+        err "target ${id:-#$idx}: destinations must be an array of non-empty strings"
+      fi
+      if [[ $enabled != "true" && $enabled != "false" ]]; then
+        err "target ${id:-#$idx}: enabled must be boolean"
+      fi
+    done < <(jq -c '.targets[]' "$CONFIG_FILE")
+  fi
+
+  if ! jq -e '.destinations == null or (.destinations | type == "object")' "$CONFIG_FILE" >/dev/null 2>&1; then
+    err ".destinations must be an object"
+  fi
+  if ! jq -e '.destinations.default == null or (.destinations.default | type == "string")' "$CONFIG_FILE" >/dev/null 2>&1; then
+    err ".destinations.default must be a string"
+  fi
+  if ! jq -e '.settings == null or (.settings | type == "object")' "$CONFIG_FILE" >/dev/null 2>&1; then
+    err ".settings must be an object"
+  fi
+
+  if (( errors > 0 )); then
+    printf 'Config check failed: %d error(s)\n' "$errors" >&2
+    exit 1
+  fi
+  printf 'Config OK: %s (%s targets)\n' "$CONFIG_FILE" "$(jq '.targets | length' "$CONFIG_FILE")"
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Status/list (read-only, no lock needed)
+# ---------------------------------------------------------------------------
+if [[ $MODE == status ]]; then
+  command -v jq >/dev/null 2>&1 || df_die "jq is required"
+  [[ -r $CONFIG_FILE ]] || df_die "cannot read config: $CONFIG_FILE"
+  jq -e '.targets | type == "array"' "$CONFIG_FILE" >/dev/null 2>&1 || df_die "invalid config: .targets must be an array"
+  state_json='{"installed":{}}'
+  if [[ -r $STATE_FILE ]] && jq -e . "$STATE_FILE" >/dev/null 2>&1; then
+    state_json=$(cat -- "$STATE_FILE")
+  fi
+  ids_json='[]'
+  if (( ${#ONLY_IDS[@]} > 0 )); then ids_json=$(jq -n --args '$ARGS.positional' "${ONLY_IDS[@]}"); fi
+  report=$(jq -n --argjson cfg "$(cat -- "$CONFIG_FILE")" --argjson st "$state_json" --argjson ids "$ids_json" '
+    ($st.installed // {}) as $inst |
+    [ $cfg.targets[]
+      | select(($ids | length) == 0 or (.id as $id | $ids | index($id)))
+      | .id as $id
+      | ($inst[$id] // {}) as $s
+      | {
+          id: $id,
+          name: (.name // .id),
+          enabled: (.enabled != false),
+          driver: (.driver // null),
+          installed_version: ($s.version // null),
+          installed_filename: ($s.filename // null),
+          sha256: ($s.sha256 // null),
+          updated_at: ($s.updated_at // null),
+          destinations: (.destinations // $cfg.destinations.default // null)
+        }
+    ]')
+  if (( OUT_JSON )); then
+    printf '%s\n' "$report"
+  else
+    printf '%-24s %-10s %-16s %s\n' "ID" "ENABLED" "VERSION" "UPDATED"
+    printf '%-24s %-10s %-16s %s\n' "------------------------" "----------" "----------------" "----------------------"
+    jq -r '.[] | [.id, (if .enabled then "yes" else "no" end), (.installed_version // "-"), (.updated_at // "-")] | @tsv' <<<"$report" \
+      | while IFS=$'\t' read -r id en ver upd; do
+          printf '%-24s %-10s %-16s %s\n' "$id" "$en" "$ver" "$upd"
+        done
+  fi
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Verify installed files (read-only, no lock needed)
+# ---------------------------------------------------------------------------
+if [[ $MODE == verify ]]; then
+  command -v jq >/dev/null 2>&1 || df_die "jq is required"
+  [[ -r $CONFIG_FILE ]] || df_die "cannot read config: $CONFIG_FILE"
+  jq -e '.targets | type == "array"' "$CONFIG_FILE" >/dev/null 2>&1 || df_die "invalid config: .targets must be an array"
+  state_json='{"installed":{}}'
+  if [[ -r $STATE_FILE ]] && jq -e . "$STATE_FILE" >/dev/null 2>&1; then
+    state_json=$(cat -- "$STATE_FILE")
+  fi
+  ids_json='[]'
+  if (( ${#ONLY_IDS[@]} > 0 )); then ids_json=$(jq -n --args '$ARGS.positional' "${ONLY_IDS[@]}"); fi
+  overall_rc=0
+  results='[]'
+  while IFS= read -r target_json; do
+    [[ -n $target_json ]] || continue
+    id=$(jq -r '.id' <<<"$target_json")
+    name=$(jq -r '.name // .id' <<<"$target_json")
+    filename=$(jq -r --arg id "$id" '.installed[$id].filename // empty' <<<"$state_json")
+    sha=$(jq -r --arg id "$id" '.installed[$id].sha256 // empty' <<<"$state_json")
+    version=$(jq -r --arg id "$id" '.installed[$id].version // empty' <<<"$state_json")
+    status="missing-state"
+    checked_path=""
+    if [[ -n $filename && -n $sha ]]; then
+      case ${#sha} in
+        64) cmd=sha256sum ;;
+        128) cmd=sha512sum ;;
+        *) cmd="" ;;
+      esac
+      if [[ -z $cmd ]] || ! command -v "$cmd" >/dev/null 2>&1; then
+        status="error"
+        ITEM_ERROR="missing checksum command for ${#sha}-char hash"
+      else
+        # Resolve candidate paths: configured destinations, then cache.
+        candidates=()
+        default_dest=$(jq -r '.destinations.default // ""' "$CONFIG_FILE")
+        # explicit --dest overrides
+        if (( ${#DEST_OVERRIDES[@]} > 0 )); then
+          for o in "${DEST_OVERRIDES[@]}"; do
+            o=$(df_expand_path "$o")
+            if [[ $o == *'{filename}'* ]]; then candidates+=("${o//\{filename\}/$filename}")
+            elif [[ ${o,,} == *.iso ]]; then candidates+=("$o")
+            else candidates+=("$o/$filename")
+            fi
+          done
+        else
+          has_dests=$(jq -r '(.destinations | type) == "array" and (.destinations | length) > 0' <<<"$target_json")
+          if [[ $has_dests == true ]]; then
+            while IFS= read -r d; do
+              [[ -n $d ]] || continue
+              d=$(df_expand_path "$d")
+              if [[ $d == *'{filename}'* ]]; then candidates+=("${d//\{filename\}/$filename}")
+              elif [[ ${d,,} == *.iso ]]; then candidates+=("$d")
+              else candidates+=("$d/$filename")
+              fi
+            done < <(jq -r '.destinations[]?' <<<"$target_json")
+          elif [[ -n $default_dest ]]; then
+            d=$(df_expand_path "$default_dest")
+            if [[ $d == *'{filename}'* ]]; then candidates+=("${d//\{filename\}/$filename}")
+            elif [[ ${d,,} == *.iso ]]; then candidates+=("$d")
+            else candidates+=("$d/$filename")
+            fi
+          fi
+        fi
+        candidates+=("$CACHE_DIR/$filename")
+        status="missing-file"
+        for p in "${candidates[@]}"; do
+          [[ -f $p ]] || continue
+          checked_path=$p
+          actual=$($cmd "$p" 2>/dev/null | awk '{print $1}' | tr 'A-Z' 'a-z')
+          if [[ $actual == "$sha" ]]; then
+            status="ok"
+            break
+          else
+            status="mismatch"
+            overall_rc=1
+            break
+          fi
+        done
+        [[ $status == "missing-file" ]] && overall_rc=1
+      fi
+    else
+      overall_rc=1
+    fi
+    results=$(jq -n --argjson arr "$results" \
+      --arg id "$id" --arg name "$name" --arg version "$version" \
+      --arg filename "$filename" --arg sha256 "$sha" \
+      --arg status "$status" --arg path "$checked_path" \
+      '$arr + [{id:$id,name:$name,version:(if $version=="" then null else $version end),filename:(if $filename=="" then null else $filename end),sha256:(if $sha256=="" then null else $sha256 end),status:$status,path:(if $path=="" then null else $path end)}]')
+    if (( ! OUT_JSON )); then
+      printf '%-24s %-10s %s\n' "$id" "$status" "${checked_path:-$filename}"
+    fi
+  done < <(
+    if (( ${#ONLY_IDS[@]} == 0 )); then
+      jq -c '.targets[] | select(.enabled != false)' "$CONFIG_FILE"
+    else
+      ids_json=$(jq -n --args '$ARGS.positional' "${ONLY_IDS[@]}")
+      jq -c --argjson ids "$ids_json" '.targets[] | select(.enabled != false) | select(.id as $id | $ids | index($id))' "$CONFIG_FILE"
+    fi
+  )
+  if (( OUT_JSON )); then
+    printf '%s\n' "$results"
+  fi
+  exit $overall_rc
+fi
+
+# ---------------------------------------------------------------------------
+# Progress query (read-only, no lock needed)
+# ---------------------------------------------------------------------------
+if [[ $MODE == progress ]]; then
+  command -v jq >/dev/null 2>&1 || df_die "jq is required"
+
+  raw=""
+  if [[ -r $PROGRESS_FILE ]] && jq -e . "$PROGRESS_FILE" >/dev/null 2>&1; then
+    raw=$(jq . "$PROGRESS_FILE")
+  else
+    raw=$(jq -n '{
+      running: false, pid: null, started_at: null,
+      overall: {current_index: 0, total_items: 0, percent: 0},
+      current_item: null, last_error: null
+    }')
+  fi
+
+  if (( OUT_JSON )); then
+    printf '%s\n' "$raw"
+  elif (( OUT_SHORT )); then
+    # -j avoids a trailing newline: idle means a truly empty string for xmobar.
+    jq -j '
+      if .running == true then
+        "ISO \(.overall.current_index // 0)/\(.overall.total_items // 0) [\(.current_item.name // .current_item.id // "?"): \(.current_item.percent // 0)% \(.current_item.phase // "?")]"
+      else "" end
+    ' <<<"$raw"
+  else
+    jq -r '
+      "Running: \(if .running == true then "yes (pid \(.pid // "?"), started \(.started_at // "?"))" else "no (idle)" end)",
+      "Overall: \(.overall.current_index // 0)/\(.overall.total_items // 0) (\(.overall.percent // 0)%)",
+      (if .current_item then
+         "Current: \(.current_item.name // .current_item.id // "?") [\(.current_item.id // "?")] — \(.current_item.phase // "?") \(.current_item.percent // 0)%"
+       else "Current: —" end),
+      (if .last_error and .last_error != "" then "Last error: \(.last_error)" else empty end)
+    ' <<<"$raw"
+  fi
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Dependencies and runtime directories
+# ---------------------------------------------------------------------------
+for cmd in jq curl sha256sum flock df dd stat sync date dirname mkdir; do
+  command -v "$cmd" >/dev/null 2>&1 || df_die "missing dependency: $cmd"
+done
+
+mkdir -p -- "$RUNTIME_DIR" "$CACHE_DIR" "$(dirname -- "$STATE_FILE")" || df_die "cannot create runtime directories"
+chmod 700 -- "$RUNTIME_DIR" 2>/dev/null || true
+
+[[ -r $CONFIG_FILE ]] || df_die "cannot read config: $CONFIG_FILE"
+jq -e '.targets | type == "array"' "$CONFIG_FILE" >/dev/null 2>&1 || df_die "invalid config: .targets must be an array"
+
+if [[ ! -e $STATE_FILE ]]; then
+  jq -n '{installed: {}}' | df_json_atomic "$STATE_FILE" || df_die "cannot create state file"
+fi
+jq -e '.installed | type == "object"' "$STATE_FILE" >/dev/null 2>&1 || df_die "invalid state: .installed must be an object"
+
+CHECK_WRITABLE=$(jq -r '.destinations.check_writable // true' "$CONFIG_FILE")
+MIN_FREE_MB=$(jq -r '.settings.min_free_space_mb // 2048' "$CONFIG_FILE")
+normalize_signature_policy() {
+  case ${1:-off} in
+    true|require|required|on|1) printf 'require' ;;
+    warn|warning) printf 'warn' ;;
+    false|off|none|0|"") printf 'off' ;;
+    *) printf 'off' ;;
+  esac
+}
+if [[ $SIGNATURE_POLICY == off ]]; then
+  cfg_sig=$(jq -r '.settings.signature_verification // .settings.signature_policy // .signature.verification // "off"' "$CONFIG_FILE")
+  SIGNATURE_POLICY=$(normalize_signature_policy "$cfg_sig")
+else
+  SIGNATURE_POLICY=$(normalize_signature_policy "$SIGNATURE_POLICY")
+fi
+if [[ -z $GPG_KEYRING ]]; then
+  GPG_KEYRING=$(jq -r '.settings.gpg_keyring // .signature.gpg_keyring // ""' "$CONFIG_FILE")
+  [[ $GPG_KEYRING == "null" ]] && GPG_KEYRING=""
+fi
+[[ $MIN_FREE_MB =~ ^[0-9]+$ ]] || MIN_FREE_MB=2048
+
+# ---------------------------------------------------------------------------
+# Single instance — flock
+# ---------------------------------------------------------------------------
+exec 9>"$LOCK_FILE" || df_die "cannot open lock file: $LOCK_FILE"
+if ! flock -n 9; then
+  df_log "another distrofetch instance is already running (lock: $LOCK_FILE)"
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# Atomic progress updates
+# ---------------------------------------------------------------------------
+progress_patch() {
+  local filter=$1
+  shift
+  local tmp="${PROGRESS_FILE}.tmp.$$"
+  if jq "$@" "$filter" "$PROGRESS_FILE" >"$tmp"; then
+    mv -f "$tmp" "$PROGRESS_FILE" || { rm -f "$tmp"; return 1; }
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+progress_init() {
+  local total=$1
+  jq -n \
+    --arg now "$(df_timestamp)" \
+    --argjson pid "$$" \
+    --argjson total "$total" \
+    '{
+      running: true,
+      pid: $pid,
+      started_at: $now,
+      overall: {current_index: 0, total_items: $total, percent: 0},
+      current_item: null,
+      last_error: null
+    }' | df_json_atomic "$PROGRESS_FILE" || return 1
+  PROGRESS_INITIALIZED=1
+}
+
+# progress_item <phase> <percent> <id> <name> <index> <total> <bytes_done> <bytes_total>
+progress_item() {
+  local phase=$1 pct=$2 id=$3 name=$4 idx=$5 total=$6 downloaded=$7 bytes_total=$8
+  progress_patch '
+    .overall.current_index = $idx
+    | .overall.total_items = $total
+    | .overall.percent = (if $total > 0 then (((($idx - 1) * 100 + $pct) / $total) | floor) else 0 end)
+    | .current_item = {
+        id: $id, name: $name, phase: $phase, percent: $pct,
+        bytes_downloaded: $downloaded, bytes_total: $bytes_total
+      }
+  ' \
+    --arg phase "$phase" --argjson pct "$pct" --arg id "$id" --arg name "$name" \
+    --argjson idx "$idx" --argjson total "$total" \
+    --argjson downloaded "$downloaded" --argjson bytes_total "$bytes_total"
+}
+
+progress_set_error() {
+  local msg=$1
+  LAST_ERROR=$msg
+  progress_patch '
+    .last_error = $err
+    | if .current_item then .current_item.phase = "error" else . end
+  ' --arg err "$msg"
+}
+
+progress_syncing() {
+  progress_patch '
+    .overall.percent = 100
+    | if .current_item then .current_item.phase = "syncing" else . end
+  '
+}
+
+progress_finish() {
+  progress_patch '
+    .running = false
+    | .overall.percent = 100
+    | .current_item = null
+    | .last_error = (if $err == "" then null else $err end)
+  ' --arg err "$LAST_ERROR"
+}
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if [[ -n $ACTIVE_CHILD_PID ]] && kill -0 "$ACTIVE_CHILD_PID" 2>/dev/null; then
+    kill "$ACTIVE_CHILD_PID" 2>/dev/null || true
+    wait "$ACTIVE_CHILD_PID" 2>/dev/null || true
+  fi
+  if (( PROGRESS_INITIALIZED )); then
+    progress_finish 2>/dev/null || true
+  fi
+  flock -u 9 2>/dev/null || true
+  exec 9>&- 2>/dev/null || true
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+# ---------------------------------------------------------------------------
+# Destination handling — "what goes where"
+# ---------------------------------------------------------------------------
+# A destination entry can be:
+#   * a directory (created if needed): /srv/isos/arch
+#   * a path with a {filename} placeholder: /backup/{filename}
+#   * a full target file path ending in .iso
+# CLI --dest overrides every per-target destination.
+resolve_destinations() {
+  local target_json=$1 filename=$2
+  local -a specs=()
+  local default_dest spec expanded
+  local -A seen=()
+
+  RESOLVED_DESTINATIONS=()
+  if (( ${#DEST_OVERRIDES[@]} > 0 )); then
+    specs=("${DEST_OVERRIDES[@]}")
+  else
+    mapfile -t specs < <(jq -r 'if (.destinations | type) == "array" then .destinations[] else empty end' <<<"$target_json")
+    if (( ${#specs[@]} == 0 )); then
+      default_dest=$(jq -r '.destinations.default // ""' "$CONFIG_FILE")
+      [[ -n $default_dest ]] && specs=("$default_dest")
+    fi
+  fi
+
+  (( ${#specs[@]} > 0 )) || { ITEM_ERROR="no destination configured for $ITEM_ID"; return 1; }
+
+  for spec in "${specs[@]}"; do
+    spec=$(df_expand_path "$spec")
+    if [[ $spec == *'{filename}'* ]]; then
+      expanded=${spec//\{filename\}/$filename}
+    elif [[ $spec == */ || -d $spec ]]; then
+      expanded="${spec%/}/$filename"
+    else
+      expanded=$spec
+    fi
+    [[ -n ${seen["$expanded"]:-} ]] && continue
+    seen["$expanded"]=1
+    RESOLVED_DESTINATIONS+=("$expanded")
+  done
+
+  (( ${#RESOLVED_DESTINATIONS[@]} > 0 )) || { ITEM_ERROR="no usable destination for $ITEM_ID"; return 1; }
+  return 0
+}
+
+prepare_destinations() {
+  local dest parent
+  for dest in "${RESOLVED_DESTINATIONS[@]}"; do
+    parent=$(dirname -- "$dest")
+    if ! mkdir -p -- "$parent" || [[ ! -d $parent ]]; then
+      ITEM_ERROR="cannot create destination directory: $parent"
+      return 1
+    fi
+    if [[ $CHECK_WRITABLE == true ]]; then
+      [[ -w $parent ]] || { ITEM_ERROR="destination directory is not writable: $parent"; return 1; }
+      [[ ! -e $dest || -w $dest ]] || { ITEM_ERROR="destination file is not writable: $dest"; return 1; }
+    fi
+  done
+  return 0
+}
+
+check_free_space() {
+  local bytes=$1 parent need_mb free
+  local -A parents=()
+  need_mb=$MIN_FREE_MB
+  if (( bytes > 0 )); then
+    need_mb=$(( MIN_FREE_MB + (bytes + 1048575) / 1048576 ))
+  fi
+  parents["$CACHE_DIR"]=1
+  for parent in "${RESOLVED_DESTINATIONS[@]}"; do
+    parent=$(dirname -- "$parent")
+    parents["$parent"]=1
+  done
+  for parent in "${!parents[@]}"; do
+    free=$(df_free_mb "$parent")
+    [[ $free =~ ^[0-9]+$ ]] || free=0
+    if (( free < need_mb )); then
+      ITEM_ERROR="not enough free space: $parent ($free MiB free, about $need_mb MiB needed)"
+      return 1
+    fi
+  done
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Driver invocation
+# ---------------------------------------------------------------------------
+resolve_driver() {
+  local driver=$1
+  if [[ $driver == /* ]]; then printf '%s\n' "$driver"
+  elif [[ $driver == */* ]]; then printf '%s\n' "$SCRIPT_DIR/$driver"
+  else printf '%s\n' "$DRIVER_DIR/$driver.sh"; fi
+}
+
+driver_check() {
+  local driver_path=$1 params=$2 out rc
+  local out_file="$RUNTIME_DIR/driver-check-$$.json"
+  DRIVER_RESULT=""
+  [[ -f $driver_path ]] || { ITEM_ERROR="driver not found: $driver_path"; return 1; }
+
+  # Only stdout is JSON; driver stderr goes to the main log.
+  # No command substitution here: ITEM_ERROR must stay in this shell.
+  if [[ -x $driver_path ]]; then
+    "$driver_path" check "$params" >"$out_file"
+  else
+    bash "$driver_path" check "$params" >"$out_file"
+  fi
+  rc=$?
+  out=$(cat "$out_file" 2>/dev/null)
+  rm -f -- "$out_file"
+
+  if (( rc != 0 )); then
+    ITEM_ERROR="driver check failed (exit $rc): ${out:0:300}"
+    return 1
+  fi
+  if ! jq -e . >/dev/null 2>&1 <<<"$out"; then
+    ITEM_ERROR="driver did not return JSON: ${out:0:300}"
+    return 1
+  fi
+  DRIVER_RESULT=$(jq -c . <<<"$out")
+}
+
+# ---------------------------------------------------------------------------
+# Shared curl download wrapper with live progress
+# ---------------------------------------------------------------------------
+download_file() {
+  local url=$1 dest=$2 total=$3 idx=$4 total_items=$5 id=$6 name=$7
+  local tag=${id//[^A-Za-z0-9_-]/_}
+  local log="$RUNTIME_DIR/curl-$tag.log" wo="$RUNTIME_DIR/curl-$tag.writeout"
+  local pid pct downloaded rc size code detail
+
+  rm -f -- "$dest" "$log" "$wo"
+  curl -fL --retry 2 --retry-delay 2 --connect-timeout 20 \
+    --speed-time 60 --speed-limit 1024 \
+    -A "$DF_USER_AGENT" --progress-bar \
+    -o "$dest" --write-out '%{size_download}\n%{http_code}\n' \
+    "$url" >"$wo" 2>"$log" &
+  pid=$!
+  ACTIVE_CHILD_PID=$pid
+
+  while kill -0 "$pid" 2>/dev/null; do
+    pct=$(tr '\r' '\n' <"$log" 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)?%' | tail -n 1 | tr -d '%')
+    [[ -n $pct ]] || pct=0
+    downloaded=$(df_scale_bytes "$pct" "$total")
+    progress_item downloading "$pct" "$id" "$name" "$idx" "$total_items" "$downloaded" "$total" || true
+    sleep 1
+  done
+
+  wait "$pid"; rc=$?
+  ACTIVE_CHILD_PID=""
+  if (( rc != 0 )); then
+    detail=$(tail -c 400 "$log" 2>/dev/null | tr '\r' '\n' | tail -n 3 | tr '\n' ' ')
+    ITEM_ERROR="download failed (curl exit $rc): $detail"
+    rm -f -- "$dest"
+    return 1
+  fi
+
+  size=$(sed -n '1p' "$wo" 2>/dev/null)
+  code=$(sed -n '2p' "$wo" 2>/dev/null)
+  [[ $size =~ ^[0-9]+$ ]] || size=0
+  [[ $code =~ ^[0-9]+$ ]] || code=0
+  if [[ $code != 200 ]]; then
+    ITEM_ERROR="unexpected HTTP status while downloading: $code"
+    rm -f -- "$dest"
+    return 1
+  fi
+  if (( size <= 0 )); then
+    ITEM_ERROR="downloaded file is empty"
+    rm -f -- "$dest"
+    return 1
+  fi
+
+  progress_item downloading 100 "$id" "$name" "$idx" "$total_items" "$size" "$size" || true
+  rm -f -- "$log" "$wo"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Block-wise copy with progress; one call per destination
+# ---------------------------------------------------------------------------
+copy_file() {
+  local src=$1 dest=$2 total=$3 idx=$4 total_items=$5 id=$6 name=$7 dest_index=$8 dest_count=$9
+  local part="$dest.part"
+  local log="$RUNTIME_DIR/copy-${id//[^A-Za-z0-9_-]/_}-$dest_index.log"
+  local pid copied pct rc src_size dest_size base span
+
+  rm -f -- "$part" "$log"
+  dd if="$src" of="$part" bs=4M status=none 2>"$log" &
+  pid=$!
+  ACTIVE_CHILD_PID=$pid
+
+  base=$(( (dest_index - 1) * 100 / dest_count ))
+  span=$(( 100 / dest_count ))
+  (( span < 1 )) && span=1
+
+  while kill -0 "$pid" 2>/dev/null; do
+    copied=$(stat -c %s "$part" 2>/dev/null || printf '0')
+    [[ $copied =~ ^[0-9]+$ ]] || copied=0
+    if (( total > 0 )); then
+      pct=$(( base + copied * span / total ))
+      (( pct > base + span )) && pct=$(( base + span ))
+    else
+      pct=$base
+    fi
+    progress_item copying "$pct" "$id" "$name" "$idx" "$total_items" "$copied" "$total" || true
+    sleep 1
+  done
+
+  wait "$pid"; rc=$?
+  ACTIVE_CHILD_PID=""
+  src_size=$(stat -c %s "$src" 2>/dev/null || printf '0')
+  dest_size=$(stat -c %s "$part" 2>/dev/null || printf '0')
+  if (( rc != 0 )); then
+    ITEM_ERROR="copy failed (dd exit $rc) to $dest"
+    rm -f -- "$part" "$log"
+    return 1
+  fi
+  if [[ $src_size != "$dest_size" ]]; then
+    ITEM_ERROR="copied size mismatch for $dest ($dest_size/$src_size bytes)"
+    rm -f -- "$part" "$log"
+    return 1
+  fi
+
+  mv -f -- "$part" "$dest" || { ITEM_ERROR="cannot move copied file into place: $dest"; return 1; }
+  rm -f -- "$log"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Signature verification (optional)
+# ---------------------------------------------------------------------------
+verify_signature() {
+  local remote=$1 artifact=$2
+  local sig_url sig_type checksum_file_url checksum_sig_url cf cs sig
+  sig_url=$(jq -r '.sig_url // empty' <<<"$remote")
+  sig_type=$(jq -r '.sig_type // empty' <<<"$remote")
+  checksum_file_url=$(jq -r '.checksum_file_url // empty' <<<"$remote")
+  checksum_sig_url=$(jq -r '.checksum_sig_url // empty' <<<"$remote")
+
+  command -v gpg >/dev/null 2>&1 || { ITEM_ERROR="gpg is required for signature verification"; return 1; }
+
+  if [[ $sig_type == "checksum-file-detached" && -n $checksum_file_url && -n $checksum_sig_url ]]; then
+    cf=$(mktemp "$RUNTIME_DIR/checksums.XXXXXX") || { ITEM_ERROR="cannot create temp file for checksum verification"; return 1; }
+    cs=$(mktemp "$RUNTIME_DIR/checksumsig.XXXXXX") || { rm -f -- "$cf"; ITEM_ERROR="cannot create temp file for signature verification"; return 1; }
+    if ! df_fetch "$checksum_file_url" >"$cf"; then rm -f -- "$cf" "$cs"; ITEM_ERROR="cannot download checksum file: $checksum_file_url"; return 1; fi
+    if ! df_fetch "$checksum_sig_url" >"$cs"; then rm -f -- "$cf" "$cs"; ITEM_ERROR="cannot download checksum signature: $checksum_sig_url"; return 1; fi
+    if ! grep -Fq -- "$sha256" "$cf" || ! grep -Fq -- "$filename" "$cf"; then
+      rm -f -- "$cf" "$cs"; ITEM_ERROR="checksum file does not contain expected entry for $filename"; return 1
+    fi
+    if [[ -n $GPG_KEYRING ]]; then
+      command -v gpgv >/dev/null 2>&1 || { rm -f -- "$cf" "$cs"; ITEM_ERROR="gpgv is required when --gpg-keyring is set"; return 1; }
+      gpgv --keyring "$GPG_KEYRING" "$cs" "$cf" >/dev/null 2>&1 || { rm -f -- "$cf" "$cs"; ITEM_ERROR="GPG signature verification failed for checksum file"; return 1; }
+    else
+      gpg --verify "$cs" "$cf" >/dev/null 2>&1 || { rm -f -- "$cf" "$cs"; ITEM_ERROR="GPG signature verification failed for checksum file (configure trusted key or --gpg-keyring)"; return 1; }
+    fi
+    rm -f -- "$cf" "$cs"
+    return 0
+  fi
+
+  if [[ $sig_type == "file-detached" && -n $sig_url ]]; then
+    sig=$(mktemp "$RUNTIME_DIR/filesig.XXXXXX") || { ITEM_ERROR="cannot create temp file for signature"; return 1; }
+    if ! df_fetch "$sig_url" >"$sig"; then rm -f -- "$sig"; ITEM_ERROR="cannot download signature: $sig_url"; return 1; fi
+    if [[ -n $GPG_KEYRING ]]; then
+      command -v gpgv >/dev/null 2>&1 || { rm -f -- "$sig"; ITEM_ERROR="gpgv is required when --gpg-keyring is set"; return 1; }
+      gpgv --keyring "$GPG_KEYRING" "$sig" "$artifact" >/dev/null 2>&1 || { rm -f -- "$sig"; ITEM_ERROR="GPG signature verification failed for $filename"; return 1; }
+    else
+      gpg --verify "$sig" "$artifact" >/dev/null 2>&1 || { rm -f -- "$sig"; ITEM_ERROR="GPG signature verification failed for $filename (configure trusted key or --gpg-keyring)"; return 1; }
+    fi
+    rm -f -- "$sig"
+    return 0
+  fi
+
+  ITEM_ERROR="signature verification requested but no supported signature metadata was provided by driver"
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Process one configured target
+# ---------------------------------------------------------------------------
+process_item() {
+  local target_json=$1 idx=$2 total_items=$3
+  local driver params driver_path remote version filename url sha256 checksum_cmd
+  local installed_version installed_filename cached content_length actual_sha keep_flag
+  local dest dest_index dest_count all_exist old_path
+
+  ITEM_ERROR=""
+  COPIED_PATHS=()
+  ITEM_ID=$(jq -r '.id // ""' <<<"$target_json")
+  local name
+  name=$(jq -r '.name // .id // "?"' <<<"$target_json")
+  [[ -n $ITEM_ID ]] || { ITEM_ERROR="missing id in config"; return 1; }
+
+  progress_item checking 0 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
+  df_log "[$idx/$total_items] $name: checking remote version"
+
+  params=$(jq -c '.params // {}' <<<"$target_json")
+  driver=$(jq -r '.driver // ""' <<<"$target_json")
+  [[ -n $driver ]] || { ITEM_ERROR="missing driver for $ITEM_ID"; return 1; }
+  driver_path=$(resolve_driver "$driver")
+
+  if ! driver_check "$driver_path" "$params"; then
+    return 1
+  fi
+  remote=$DRIVER_RESULT
+  if ! df_validate_check_json <<<"$remote"; then
+    ITEM_ERROR="invalid check JSON from driver: ${remote:0:300}"
+    return 1
+  fi
+
+  version=$(jq -r '.version' <<<"$remote")
+  filename=$(jq -r '.filename' <<<"$remote")
+  url=$(jq -r '.url' <<<"$remote")
+  sha256=$(jq -r '(.sha256 // .checksum // "") | ascii_downcase' <<<"$remote")
+  case ${#sha256} in
+    64)  checksum_cmd=sha256sum ;;
+    128) checksum_cmd=sha512sum ;;
+    *)   ITEM_ERROR="unsupported checksum length for $name: ${#sha256}"; return 1 ;;
+  esac
+  if ! command -v "$checksum_cmd" >/dev/null 2>&1; then
+    ITEM_ERROR="required checksum command not found: $checksum_cmd"; return 1
+  fi
+
+  if [[ $filename == */* || $filename == . || $filename == .. ]]; then
+    ITEM_ERROR="unsafe filename returned by driver: $filename"
+    return 1
+  fi
+
+  local _sig_policy _sig_type
+  _sig_policy=$(normalize_signature_policy "$(jq -r --arg g "$SIGNATURE_POLICY" '.signature_verification // .signature_policy // $g' <<<"$target_json")")
+  _sig_type=$(jq -r '.sig_type // empty' <<<"$remote")
+  if [[ $_sig_policy != off ]]; then
+    case $_sig_type in
+      checksum-file-detached)
+        progress_item checking 0 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
+        df_log "[$idx/$total_items] $name: verifying checksum signature"
+        if ! verify_signature "$remote" ""; then
+          if [[ $_sig_policy == warn ]]; then
+            df_warn "[$idx/$total_items] $name: signature verification warning: ${ITEM_ERROR:-unknown error}"
+            ITEM_ERROR=""
+          else
+            return 1
+          fi
+        fi
+        ;;
+      file-detached)
+        : ;; # verified after download/checksum
+      *)
+        if [[ $_sig_policy == warn ]]; then
+          df_warn "[$idx/$total_items] $name: no signature metadata provided by driver (warning)"
+        else
+          ITEM_ERROR="signature verification required but driver provided no supported signature metadata"
+          return 1
+        fi
+        ;;
+    esac
+  fi
+
+  if ! resolve_destinations "$target_json" "$filename"; then
+    return 1
+  fi
+
+  installed_version=$(jq -r --arg id "$ITEM_ID" '.installed[$id].version // ""' "$STATE_FILE")
+  installed_filename=$(jq -r --arg id "$ITEM_ID" '.installed[$id].filename // ""' "$STATE_FILE")
+  cached="$CACHE_DIR/$filename"
+
+  all_exist=1
+  for dest in "${RESOLVED_DESTINATIONS[@]}"; do
+    [[ -f $dest ]] || all_exist=0
+  done
+
+  if [[ $installed_version == "$version" && $installed_filename == "$filename" && $all_exist == 1 ]]; then
+    df_log "[$idx/$total_items] $name: already up to date ($version)"
+    progress_item checking 100 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
+    return 0
+  fi
+
+  if (( DRY_RUN )); then
+    if [[ $_sig_policy != off && $_sig_type == "file-detached" ]]; then
+      if [[ $_sig_policy == warn ]]; then
+        df_warn "[$idx/$total_items] $name: file signature verification requires download (skipped in dry-run)"
+      else
+        df_warn "[$idx/$total_items] $name: file signature verification requires download (skipped in dry-run)"
+      fi
+    fi
+    df_log "[$idx/$total_items] $name: UPDATE AVAILABLE ${installed_version:--} -> $version ($filename) (dry-run, skipped)"
+    df_log "[$idx/$total_items] $name: url=$url checksum=$sha256"
+    progress_item checking 100 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
+    return 0
+  fi
+
+  if ! prepare_destinations; then
+    return 1
+  fi
+
+  content_length=$(df_http_content_length "$url")
+  [[ $content_length =~ ^[0-9]+$ ]] || content_length=0
+  if ! check_free_space "$content_length"; then
+    return 1
+  fi
+
+  df_log "[$idx/$total_items] $name: downloading $version ($(df_human_bytes "$content_length"))"
+  if ! download_file "$url" "$cached.part" "$content_length" "$idx" "$total_items" "$ITEM_ID" "$name"; then
+    return 1
+  fi
+  mv -f -- "$cached.part" "$cached" || { ITEM_ERROR="cannot move download into cache"; return 1; }
+
+  progress_item verifying 100 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
+  df_log "[$idx/$total_items] $name: verifying checksum"
+  actual_sha=$("$checksum_cmd" "$cached" 2>/dev/null | awk '{print $1}' | tr 'A-Z' 'a-z')
+  if [[ $actual_sha != "$sha256" ]]; then
+    ITEM_ERROR="Checksum mismatch ($checksum_cmd): expected $sha256, got ${actual_sha:-none}"
+    rm -f -- "$cached"
+    return 1
+  fi
+
+  if [[ $_sig_policy != off && $_sig_type == "file-detached" ]]; then
+    df_log "[$idx/$total_items] $name: verifying file signature"
+    if ! verify_signature "$remote" "$cached"; then
+      if [[ $_sig_policy == warn ]]; then
+        df_warn "[$idx/$total_items] $name: signature verification warning: ${ITEM_ERROR:-unknown error}"
+        ITEM_ERROR=""
+      else
+        rm -f -- "$cached"
+        return 1
+      fi
+    fi
+  fi
+
+  dest_count=${#RESOLVED_DESTINATIONS[@]}
+  for dest_index in "${!RESOLVED_DESTINATIONS[@]}"; do
+    dest=${RESOLVED_DESTINATIONS[$dest_index]}
+    df_log "[$idx/$total_items] $name: copying to $dest"
+    if ! copy_file "$cached" "$dest" "$content_length" "$idx" "$total_items" \
+                   "$ITEM_ID" "$name" "$((dest_index + 1))" "$dest_count"; then
+      # Roll back files copied during this attempt; old versions stay untouched.
+      for old_path in "${COPIED_PATHS[@]}"; do
+        rm -f -- "$old_path"
+      done
+      return 1
+    fi
+    COPIED_PATHS+=("$dest")
+  done
+  progress_item copying 100 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
+
+  keep_flag=$(jq -r 'if .settings.keep_previous_version == true then "true" else "false" end' "$CONFIG_FILE")
+  if [[ $keep_flag == false && -n $installed_filename ]]; then
+    for dest in "${RESOLVED_DESTINATIONS[@]}"; do
+      old_path="$(dirname -- "$dest")/$installed_filename"
+      if [[ $old_path != "$dest" && -f $old_path ]]; then
+        rm -f -- "$old_path"
+        df_log "[$idx/$total_items] removed previous ISO: $old_path"
+      fi
+    done
+  fi
+  keep_cache=$(jq -r 'if .settings.keep_cache == true then "true" else "false" end' "$CONFIG_FILE")
+  if [[ $keep_cache == false ]]; then
+    rm -f -- "$cached"
+  fi
+
+  if ! df_jq_update "$STATE_FILE" \
+      '.installed = (.installed // {}) | .installed[$id] = {
+        version: $version, filename: $filename, sha256: $sha, updated_at: $now
+      }' \
+      --arg id "$ITEM_ID" --arg version "$version" --arg filename "$filename" \
+      --arg sha "$sha256" --arg now "$(df_timestamp)"; then
+    ITEM_ERROR="cannot update state file"
+    return 1
+  fi
+
+  df_log "[$idx/$total_items] $name: done ($version)"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Main workflow
+# ---------------------------------------------------------------------------
+selected_targets() {
+  if (( ${#ONLY_IDS[@]} == 0 )); then
+    jq -c '.targets[] | select(.enabled != false)' "$CONFIG_FILE"
+  else
+    local ids_json
+    ids_json=$(jq -n --args '$ARGS.positional' "${ONLY_IDS[@]}")
+    jq -c --argjson ids "$ids_json" '
+      .targets[]
+      | select(.enabled != false)
+      | select(.id as $id | $ids | index($id))
+    ' "$CONFIG_FILE"
+  fi
+}
+
+if [[ $MODE == remote-status ]]; then
+  total_items=$(selected_targets | jq -s 'length')
+  idx=0
+  failures=0
+  results='[]'
+  while IFS= read -r target_json; do
+    [[ -n $target_json ]] || continue
+    idx=$((idx + 1))
+    id=$(jq -r '.id // ""' <<<"$target_json")
+    name=$(jq -r '.name // .id // "?"' <<<"$target_json")
+    driver=$(jq -r '.driver // ""' <<<"$target_json")
+    params=$(jq -c '.params // {}' <<<"$target_json")
+    installed_version=$(jq -r --arg id "$id" '.installed[$id].version // ""' "$STATE_FILE")
+    installed_filename=$(jq -r --arg id "$id" '.installed[$id].filename // ""' "$STATE_FILE")
+    available_version=""
+    available_filename=""
+    available_url=""
+    status="error"
+    err=""
+    driver_path=""
+    if driver_path=$(resolve_driver "$driver" 2>/dev/null); then
+      if driver_check "$driver_path" "$params"; then
+        remote=$DRIVER_RESULT
+        if df_validate_check_json <<<"$remote"; then
+          available_version=$(jq -r '.version' <<<"$remote")
+          available_filename=$(jq -r '.filename' <<<"$remote")
+          available_url=$(jq -r '.url' <<<"$remote")
+          if [[ -n $installed_version && $installed_version == "$available_version" && $installed_filename == "$available_filename" ]]; then
+            status="up-to-date"
+          elif [[ -n $installed_version ]]; then
+            status="update-available"
+          else
+            status="not-installed"
+          fi
+        else
+          err="invalid driver JSON"
+          failures=$((failures+1))
+        fi
+      else
+        err=${ITEM_ERROR:-driver check failed}
+        failures=$((failures+1))
+      fi
+    else
+      err="driver not found: $driver"
+      failures=$((failures+1))
+    fi
+    if (( OUT_JSON )); then
+      results=$(jq -n --argjson arr "$results" \
+        --arg id "$id" --arg name "$name" --arg driver "$driver" \
+        --arg installed "$installed_version" --arg available "$available_version" \
+        --arg filename "$available_filename" --arg url "$available_url" \
+        --arg status "$status" --arg error "$err" \
+        '$arr + [{id:$id,name:$name,driver:$driver,installed_version:(if $installed=="" then null else $installed end),available_version:(if $available=="" then null else $available end),filename:(if $filename=="" then null else $filename end),url:(if $url=="" then null else $url end),status:$status,error:(if $error=="" then null else $error end)}]')
+    else
+      printf '%-24s %-14s %-14s %s\n' "$id" "${installed_version:--}" "${available_version:--}" "$status${err:+ ($err)}"
+    fi
+  done < <(selected_targets)
+  if (( OUT_JSON )); then
+    printf '%s\n' "$results"
+  fi
+  flock -u 9 2>/dev/null || true
+  (( failures > 0 )) && exit 2
+  exit 0
+fi
+
+total_items=$(selected_targets | jq -s 'length')
+if (( total_items == 0 )); then
+  df_warn "no enabled targets selected"
+fi
+progress_init "$total_items" || df_die "cannot initialize progress.json"
+
+if (( DRY_RUN )); then
+  df_warn "DRY-RUN: no download, copy, or state write will be performed"
+fi
+
+idx=0
+while IFS= read -r target_json; do
+  idx=$((idx + 1))
+  ITEM_RESULT="ok"
+  if ! process_item "$target_json" "$idx" "$total_items"; then
+    FAILED_COUNT=$((FAILED_COUNT + 1))
+    ITEM_RESULT="error"
+    progress_set_error "$ITEM_ID: ${ITEM_ERROR:-unknown error}"
+    df_log "ERROR [$ITEM_ID]: ${ITEM_ERROR:-unknown error} — continuing"
+  else
+    OK_COUNT=$((OK_COUNT + 1))
+  fi
+  if (( OUT_JSON )); then
+    _name=$(jq -r '.name // .id // "?"' <<<"$target_json")
+    _id=$(jq -r '.id // ""' <<<"$target_json")
+    RUN_RESULTS=$(jq -n --argjson arr "$RUN_RESULTS" --arg id "${ITEM_ID:-$_id}" --arg name "$_name" --arg status "$ITEM_RESULT" --arg error "${ITEM_ERROR:-}" '$arr + [{id:$id,name:$name,status:$status,error:(if $error=="" then null else $error end)}]')
+  fi
+done < <(selected_targets)
+
+progress_syncing || true
+df_log "Flushing filesystem buffers (sync)..."
+sync || true
+
+if (( OUT_JSON )); then
+  jq -n --argjson ok "$OK_COUNT" --argjson failed "$FAILED_COUNT" --argjson dry_run "$DRY_RUN" --argjson results "$RUN_RESULTS"     '{ok:$ok, failed:$failed, dry_run:($dry_run==1), results:$results}'
+fi
+
+if (( FAILED_COUNT > 0 )); then
+  df_log "Finished with $OK_COUNT ok/skipped and $FAILED_COUNT failed item(s)"
+  exit 2
+else
+  df_log "Finished: $OK_COUNT item(s) up to date or updated"
+  exit 0
+fi

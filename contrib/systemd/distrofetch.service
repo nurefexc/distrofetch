@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 nurefexc
+
+[Unit]
+Description=Keep configured ISO images up to date
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/distrofetch run
+# Optional: verify signatures when drivers expose metadata and a trusted keyring is configured.
+# ExecStart=/usr/local/bin/distrofetch run --verify-signature --gpg-keyring %h/.config/distrofetch/trusted.gpg
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

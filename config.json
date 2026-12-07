@@ -1,0 +1,330 @@
+{
+  "destinations": {
+    "default": "~/isos",
+    "check_writable": true
+  },
+  "settings": {
+    "keep_previous_version": false,
+    "min_free_space_mb": 2048
+  },
+  "targets": [
+    {
+      "id": "arch-latest",
+      "name": "Arch Linux",
+      "driver": "arch",
+      "params": {},
+      "enabled": true,
+      "destinations": [
+        "~/isos/arch"
+      ]
+    },
+    {
+      "id": "debian-amd64",
+      "name": "Debian Netinst",
+      "driver": "debian",
+      "params": {
+        "arch": "amd64",
+        "variant": "netinst"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/debian"
+      ]
+    },
+    {
+      "id": "manjaro-kde",
+      "name": "Manjaro KDE",
+      "driver": "manjaro",
+      "params": {
+        "edition": "kde"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/manjaro"
+      ]
+    },
+    {
+      "id": "manjaro-gnome",
+      "name": "Manjaro GNOME",
+      "driver": "manjaro",
+      "params": {
+        "edition": "gnome"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/manjaro"
+      ]
+    },
+    {
+      "id": "manjaro-xfce",
+      "name": "Manjaro XFCE",
+      "driver": "manjaro",
+      "params": {
+        "edition": "xfce"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/manjaro"
+      ]
+    },
+    {
+      "id": "fedora-workstation",
+      "name": "Fedora Workstation",
+      "driver": "fedora",
+      "params": {
+        "variant": "Workstation",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/fedora"
+      ]
+    },
+    {
+      "id": "linuxmint-cinnamon",
+      "name": "Linux Mint Cinnamon",
+      "driver": "mint",
+      "params": {
+        "edition": "cinnamon"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/mint"
+      ]
+    },
+    {
+      "id": "puppy-bookworm",
+      "name": "Puppy Linux",
+      "driver": "puppy",
+      "params": {
+        "variant": "BookwormPup64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/puppy"
+      ]
+    },
+    {
+      "id": "ubuntu-desktop",
+      "name": "Ubuntu Desktop",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "ubuntu",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "kubuntu-desktop",
+      "name": "Kubuntu",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "kubuntu",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "lubuntu-desktop",
+      "name": "Lubuntu",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "lubuntu",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "xubuntu-desktop",
+      "name": "Xubuntu",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "xubuntu",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "ubuntu-mate",
+      "name": "Ubuntu MATE",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "ubuntumate",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "ubuntu-budgie",
+      "name": "Ubuntu Budgie",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "ubuntubudgie",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "ubuntu-studio",
+      "name": "Ubuntu Studio",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "ubuntustudio",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "edubuntu",
+      "name": "Edubuntu",
+      "driver": "ubuntu",
+      "params": {
+        "flavor": "edubuntu",
+        "release": "lts",
+        "variant": "desktop",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/ubuntu"
+      ]
+    },
+    {
+      "id": "zorin-core",
+      "name": "Zorin OS Core",
+      "driver": "zorin",
+      "params": {
+        "edition": "core",
+        "series": "auto",
+        "arch": "64-bit"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/zorin"
+      ]
+    },
+    {
+      "id": "opensuse-tumbleweed",
+      "name": "openSUSE Tumbleweed",
+      "driver": "opensuse",
+      "params": {
+        "variant": "tumbleweed",
+        "image": "dvd",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/opensuse"
+      ]
+    },
+    {
+      "id": "opensuse-leap",
+      "name": "openSUSE Leap",
+      "driver": "opensuse",
+      "params": {
+        "variant": "leap",
+        "release": "16.0",
+        "image": "offline",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/opensuse"
+      ]
+    },
+    {
+      "id": "popos",
+      "name": "Pop!_OS",
+      "driver": "popos",
+      "params": {
+        "release": "24.04",
+        "channel": "intel",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/popos"
+      ]
+    },
+    {
+      "id": "kali-installer",
+      "name": "Kali Linux",
+      "driver": "kali",
+      "params": {
+        "image": "installer",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/kali"
+      ]
+    },
+    {
+      "id": "mx-linux",
+      "name": "MX Linux",
+      "driver": "mxlinux",
+      "params": {},
+      "enabled": true,
+      "destinations": [
+        "~/isos/mx"
+      ]
+    },
+    {
+      "id": "endeavouros",
+      "name": "EndeavourOS",
+      "driver": "endeavouros",
+      "params": {},
+      "enabled": true,
+      "destinations": [
+        "~/isos/endeavouros"
+      ]
+    },
+    {
+      "id": "cachyos-desktop",
+      "name": "CachyOS Desktop",
+      "driver": "cachyos",
+      "params": {
+        "edition": "desktop"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/cachyos"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 nurefexc
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y jq curl shellcheck
+      - name: Shellcheck
+        run: shellcheck -x distrofetch lib/common.sh drivers/*.sh watchers/*.sh tests/smoke-test.sh contrib/keys/fetch-keys.sh
+      - name: Syntax check
+        run: bash -n distrofetch lib/common.sh drivers/*.sh watchers/*.sh tests/smoke-test.sh contrib/keys/fetch-keys.sh
+      - name: Smoke tests
+        run: ./tests/smoke-test.sh
+      - name: Config check
+        run: ./distrofetch check-config

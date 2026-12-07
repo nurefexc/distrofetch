@@ -1,0 +1,40 @@
+#compdef distrofetch
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 nurefexc
+
+_distrofetch() {
+  local -a cmds opts
+  cmds=(
+    'run:Start synchronization'
+    'status:Show configured targets and installed versions'
+    'list:Alias for status'
+    'verify:Verify installed/cached ISO checksums against state'
+    'check:Check latest remote versions without downloading'
+    'remote-status:Alias for check'
+    'check-config:Validate config and driver references'
+    'prune:List/remove unreferenced ISO files'
+  )
+  opts=(
+    '--progress[Human-readable live status]'
+    '--json[JSON output]'
+    '--short[Single-line xmobar-compatible status]'
+    '--dry-run[Check versions only; no writes]'
+    '--only[Process only selected target ID]:target id:'
+    '--dest[Override configured destinations]:path:_files -/'
+    '--config[Path to config.json]:file:_files'
+    '--state[Path to state.json]:file:_files'
+    '--cache-dir[Cache directory]:directory:_files -/'
+    '--runtime-dir[Runtime directory]:directory:_files -/'
+    '--verify-signature[Signature policy]:mode:(off warn require)'
+    '--signature-policy[Signature policy]:mode:(off warn require)'
+    '--gpg-keyring[Keyring file for signature verification]:file:_files'
+    '--yes[Confirm destructive actions]'
+    '--version[Show version]'
+    '-h[Show help]'
+    '--help[Show help]'
+  )
+
+  _arguments -s $opts '1:command:(( $cmds ))'
+}
+
+_distrofetch "$@"
