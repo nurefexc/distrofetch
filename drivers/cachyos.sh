@@ -7,7 +7,7 @@
 #   arch:    x86_64 (default)
 
 set -uo pipefail
-# shellcheck source=../lib/common.sh
+# shellcheck source=lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"

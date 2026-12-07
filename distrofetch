@@ -103,12 +103,12 @@ need_value() {
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
+# shellcheck disable=SC2100
 while (($#)); do
   case $1 in
     run) MODE=run ;;
     status|list) MODE=status ;;
     verify) MODE=verify ;;
-    # shellcheck disable=SC2100
     check|remote-status) MODE=remote-status ;;
     check-config|config-check) MODE=check-config ;;
     prune) MODE=prune ;;
