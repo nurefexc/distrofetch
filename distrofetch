@@ -81,6 +81,8 @@ CHECK_WRITABLE=true
 MIN_FREE_MB=2048
 DEST_OVERRIDES=()
 ONLY_IDS=()
+ONLY_TAGS=()
+PROFILE=""
 RESOLVED_DESTINATIONS=()
 SIGNATURE_POLICY=off
 GPG_KEYRING=""
@@ -95,6 +97,7 @@ Usage: distrofetch [command] [options]
 
 Commands:
   run                     Start synchronization (default)
+  plan                    Check remote versions and show what would change (no download)
   status, list            Show configured targets and installed versions
   verify                  Verify installed/cached ISO checksums against state
   check, remote-status    Check latest remote versions without downloading
@@ -109,6 +112,8 @@ Progress queries:
 
 Options:
   --only ID               Process only the given target ID (repeatable)
+  --tag TAG               Process only targets with this tag (repeatable)
+  --profile NAME          Load config from ~/.config/distrofetch/profiles/NAME.json
   --dest PATH             Override configured destinations (repeatable)
   --dry-run               Check versions only; no download, copy, or state write
   --verify-signature[=MODE]  Signature policy: require|warn|off (default: require when flag is used)
@@ -118,7 +123,7 @@ Options:
   --state PATH            Path to state.json
   --cache-dir PATH        Local ISO cache directory
   --runtime-dir PATH      Directory for the lock and progress.json (tmpfs recommended)
-  --json                  JSON output (for status/verify/check/progress/run)
+  --json                  JSON output (for status/verify/check/plan/progress/run)
   --yes                   Confirm destructive actions (prune)
   --version               Show version
   -h, --help              Show this help
@@ -143,6 +148,7 @@ need_value() {
 while (($#)); do
   case $1 in
     run) MODE=run ;;
+    plan) MODE=plan ;;
     status|list) MODE=status ;;
     verify) MODE=verify ;;
     check|remote-status) MODE=remote-status ;;
@@ -161,6 +167,10 @@ while (($#)); do
     --gpg-keyring=*) GPG_KEYRING="${1#*=}" ;;
     --only) need_value "$@"; ONLY_IDS+=("$2"); shift ;;
     --only=*) ONLY_IDS+=("${1#*=}") ;;
+    --tag) need_value "$@"; ONLY_TAGS+=("$2"); shift ;;
+    --tag=*) ONLY_TAGS+=("${1#*=}") ;;
+    --profile) need_value "$@"; PROFILE=$2; shift ;;
+    --profile=*) PROFILE=${1#*=} ;;
     --dest) need_value "$@"; DEST_OVERRIDES+=("$2"); shift ;;
     --dest=*) DEST_OVERRIDES+=("${1#*=}") ;;
     --config) need_value "$@"; CONFIG_FILE=$2; shift ;;
@@ -177,6 +187,16 @@ while (($#)); do
   esac
   shift
 done
+
+if [[ -n $PROFILE ]]; then
+  case $PROFILE in
+    */*|*.json) CONFIG_FILE=$PROFILE ;;
+    *)
+      _pdir="${XDG_CONFIG_HOME:-$HOME/.config}/distrofetch/profiles"
+      CONFIG_FILE="${_pdir}/${PROFILE}.json"
+      ;;
+  esac
+fi
 
 LOCK_FILE="$RUNTIME_DIR/lock"
 PROGRESS_FILE="$RUNTIME_DIR/progress.json"
@@ -1120,24 +1140,50 @@ process_item() {
 # Main workflow
 # ---------------------------------------------------------------------------
 selected_targets() {
-  if (( ${#ONLY_IDS[@]} == 0 )); then
-    jq -c '.targets[] | select(.enabled != false)' "$CONFIG_FILE"
-  else
-    local ids_json
-    ids_json=$(jq -n --args '$ARGS.positional' "${ONLY_IDS[@]}")
-    jq -c --argjson ids "$ids_json" '
-      .targets[]
-      | select(.enabled != false)
-      | select(.id as $id | $ids | index($id))
-    ' "$CONFIG_FILE"
+  local tags_json='[]'
+  local ids_json='[]'
+  if (( ${#ONLY_TAGS[@]} > 0 )); then
+    tags_json=$(jq -n --args '$ARGS.positional' "${ONLY_TAGS[@]}")
   fi
+  if (( ${#ONLY_IDS[@]} > 0 )); then
+    ids_json=$(jq -n --args '$ARGS.positional' "${ONLY_IDS[@]}")
+  fi
+  jq -c --argjson ids "$ids_json" --argjson tags "$tags_json" '
+    .targets[]
+    | select(.enabled != false)
+    | select(($ids | length) == 0 or (.id as $id | $ids | index($id)))
+    | select(($tags | length) == 0 or ((.tags // []) as $tt | any($tags[]; . as $want | $tt | index($want))))
+  ' "$CONFIG_FILE"
 }
 
-if [[ $MODE == remote-status ]]; then
+remote_head_size() {
+  # Prints Content-Length in bytes, or 0 if unknown.
+  local url=$1 len
+  len=$(curl -sIL --retry 1 --connect-timeout 10 --max-time 20 -A "$DF_USER_AGENT" "$url" 2>/dev/null \
+    | tr -d '\r' | awk 'tolower($1)=="content-length:" {v=$2} END{print v}')
+  [[ $len =~ ^[0-9]+$ ]] && printf '%s\n' "$len" || printf '0\n'
+}
+
+df_human_bytes() {
+  local b=${1:-0}
+  awk -v b="$b" 'BEGIN{
+    split("B KiB MiB GiB TiB", u); i=1; v=b+0;
+    while (v>=1024 && i<5){v/=1024;i++}
+    if (i==1) printf "%d %s", v, u[i]; else printf "%.2f %s", v, u[i]
+  }'
+}
+
+df_free_bytes() {
+  local path=$1
+  df -PB1 --output=avail "$path" 2>/dev/null | tail -n 1 | awk '{gsub(/[^0-9]/,""); print ($1==""?0:$1)}'
+}
+
+if [[ $MODE == remote-status || $MODE == plan ]]; then
   total_items=$(selected_targets | jq -s 'length')
   idx=0
   failures=0
   results='[]'
+  total_download_bytes=0
   while IFS= read -r target_json; do
     [[ -n $target_json ]] || continue
     idx=$((idx + 1))
@@ -1152,6 +1198,7 @@ if [[ $MODE == remote-status ]]; then
     available_url=""
     status="error"
     err=""
+    size_bytes=0
     driver_path=""
     if driver_path=$(resolve_driver "$driver" 2>/dev/null); then
       if driver_check "$driver_path" "$params"; then
@@ -1166,6 +1213,14 @@ if [[ $MODE == remote-status ]]; then
             status="update-available"
           else
             status="not-installed"
+          fi
+          if [[ $MODE == plan && $status != up-to-date && -n $available_url ]]; then
+            size_bytes=$(remote_head_size "$available_url")
+            if [[ $size_bytes =~ ^[0-9]+$ ]]; then
+              total_download_bytes=$((total_download_bytes + size_bytes))
+            else
+              size_bytes=0
+            fi
           fi
         else
           err="invalid driver JSON"
@@ -1184,14 +1239,41 @@ if [[ $MODE == remote-status ]]; then
         --arg id "$id" --arg name "$name" --arg driver "$driver" \
         --arg installed "$installed_version" --arg available "$available_version" \
         --arg filename "$available_filename" --arg url "$available_url" \
-        --arg status "$status" --arg error "$err" \
-        '$arr + [{id:$id,name:$name,driver:$driver,installed_version:(if $installed=="" then null else $installed end),available_version:(if $available=="" then null else $available end),filename:(if $filename=="" then null else $filename end),url:(if $url=="" then null else $url end),status:$status,error:(if $error=="" then null else $error end)}]')
+        --arg status "$status" --arg error "$err" --argjson size_bytes "${size_bytes:-0}" \
+        '$arr + [{id:$id,name:$name,driver:$driver,installed_version:(if $installed=="" then null else $installed end),available_version:(if $available=="" then null else $available end),filename:(if $filename=="" then null else $filename end),url:(if $url=="" then null else $url end),status:$status,size_bytes:$size_bytes,error:(if $error=="" then null else $error end)}]')
     else
-      printf '%-24s %-14s %-14s %s\n' "$id" "${installed_version:--}" "${available_version:--}" "$status${err:+ ($err)}"
+      if [[ $MODE == plan ]]; then
+        size_h="-"
+        (( size_bytes > 0 )) && size_h=$(df_human_bytes "$size_bytes")
+        printf '%-24s %-14s %-14s %-16s %-10s %s\n' "$id" "${installed_version:--}" "${available_version:--}" "$status" "$size_h" "${err}"
+      else
+        printf '%-24s %-14s %-14s %s\n' "$id" "${installed_version:--}" "${available_version:--}" "$status${err:+ ($err)}"
+      fi
     fi
   done < <(selected_targets)
-  if (( OUT_JSON )); then
-    printf '%s\n' "$results"
+
+  if [[ $MODE == plan ]]; then
+    cache_free=$(df_free_bytes "$CACHE_DIR")
+    default_dest=$(jq -r '.default_destination // .destinations.default // empty' "$CONFIG_FILE" 2>/dev/null || true)
+    dest_space_line=""
+    if [[ -n $default_dest ]]; then
+      default_dest=$(df_expand_path "$default_dest")
+      dest_free=$(df_free_bytes "$default_dest")
+      dest_space_line="dest_free=$(df_human_bytes "$dest_free")"
+    fi
+    if (( OUT_JSON )); then
+      jq -n --argjson items "$results" --argjson total_download_bytes "$total_download_bytes" \
+        --arg cache_free "$(df_human_bytes "$cache_free")" --argjson cache_free_bytes "${cache_free:-0}" \
+        '{mode:"plan", total_download_bytes:$total_download_bytes, cache_free:$cache_free, cache_free_bytes:$cache_free_bytes, items:$items}'
+    else
+      printf '\nPlan: %s target(s), estimated download: %s, cache free: %s%s%s\n' \
+        "$total_items" "$(df_human_bytes "$total_download_bytes")" "$(df_human_bytes "$cache_free")" \
+        "${dest_space_line:+, }" "${dest_space_line}"
+    fi
+  else
+    if (( OUT_JSON )); then
+      printf '%s\n' "$results"
+    fi
   fi
   flock -u 9 2>/dev/null || true
   (( failures > 0 )) && exit 2
