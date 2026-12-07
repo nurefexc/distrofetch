@@ -654,6 +654,20 @@
       ]
     },
     {
+      "id": "centos-stream",
+      "name": "CentOS Stream",
+      "driver": "centos",
+      "params": {
+        "stream": "10",
+        "arch": "x86_64",
+        "edition": "boot"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
