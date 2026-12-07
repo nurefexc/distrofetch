@@ -616,6 +616,19 @@
       ]
     },
     {
+      "id": "fedora-kinoite",
+      "name": "Fedora Kinoite",
+      "driver": "fedora",
+      "params": {
+        "variant": "Kinoite",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
