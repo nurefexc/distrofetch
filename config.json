@@ -379,6 +379,19 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "alpine-standard",
+      "name": "Alpine Linux",
+      "driver": "alpine",
+      "params": {
+        "flavor": "standard",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }

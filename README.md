@@ -137,6 +137,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `clonezilla` | `clonezilla.org` stable release | `CHECKSUMS.TXT` (SHA256) |
 | `rescuezilla` | GitHub releases API | `SHA256SUM` asset |
 | `antix` | SourceForge Final listing + README | `README.txt` (SHA256) |
+| `alpine` | `dl-cdn.alpinelinux.org` latest-releases.yaml | YAML `sha256` |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 
