@@ -525,6 +525,18 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "vanillaos",
+      "name": "Vanilla OS",
+      "driver": "vanillaos",
+      "params": {
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }

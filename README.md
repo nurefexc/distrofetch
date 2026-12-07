@@ -147,6 +147,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `parrot` | `deb.parrot.sh/parrot/iso` | `signed-hashes.txt` (SHA256) |
 | `linuxlite` | `linuxliteos.com` + SourceForge | download page SHA256 |
 | `nobara` | `nobaraproject.org` download page | `.iso.sha256sum` |
+| `vanillaos` | GitHub releases API | `.sha256.txt` asset |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 
