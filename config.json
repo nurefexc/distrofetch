@@ -515,18 +515,6 @@
       ]
     },
     {
-      "id": "nobara-desktop",
-      "name": "Nobara",
-      "driver": "nobara",
-      "params": {
-        "edition": "Desktop"
-      },
-      "enabled": true,
-      "destinations": [
-        "~/isos/linux"
-      ]
-    },
-    {
       "id": "vanillaos",
       "name": "Vanilla OS",
       "driver": "vanillaos",
@@ -546,6 +534,30 @@
         "arch": "x86_64",
         "flavor": "TinyCorePure64",
         "series": "16.x"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
+      "id": "mint-mate",
+      "name": "Linux Mint MATE",
+      "driver": "mint",
+      "params": {
+        "edition": "mate"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
+      "id": "nobara-desktop",
+      "name": "Nobara",
+      "driver": "nobara",
+      "params": {
+        "edition": "Desktop"
       },
       "enabled": true,
       "destinations": [
