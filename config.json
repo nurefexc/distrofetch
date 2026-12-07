@@ -641,6 +641,19 @@
       ]
     },
     {
+      "id": "kde-neon",
+      "name": "KDE neon",
+      "driver": "kdeneon",
+      "params": {
+        "edition": "user",
+        "image": "desk"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
