@@ -23,10 +23,45 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "$_self")" && pwd -P)
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
 
-CONFIG_FILE=${DISTROFETCH_CONFIG:-"$SCRIPT_DIR/config.json"}
-STATE_FILE=${DISTROFETCH_STATE:-"$SCRIPT_DIR/state.json"}
-CACHE_DIR=${XDG_CACHE_HOME:-"$HOME/.cache"}/distrofetch
-RUNTIME_DIR=${XDG_RUNTIME_DIR:-"/run/user/$(id -u)"}/distrofetch
+_xdg_config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+_xdg_state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+_default_config="$_xdg_config_home/distrofetch/config.json"
+_default_state="$_xdg_state_home/distrofetch/state.json"
+# When running via sudo, also consider the invoking user's config.
+_sudo_config=""
+_sudo_state=""
+if [[ -n ${SUDO_USER:-} && ${SUDO_USER} != "root" ]]; then
+  _sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)
+  if [[ -n $_sudo_home ]]; then
+    _sudo_config="$_sudo_home/.config/distrofetch/config.json"
+    _sudo_state="$_sudo_home/.local/state/distrofetch/state.json"
+  fi
+fi
+
+if [[ -n ${DISTROFETCH_CONFIG:-} ]]; then
+  CONFIG_FILE=$DISTROFETCH_CONFIG
+elif [[ -r $_default_config ]]; then
+  CONFIG_FILE=$_default_config
+elif [[ -n $_sudo_config && -r $_sudo_config ]]; then
+  CONFIG_FILE=$_sudo_config
+elif [[ -r "$SCRIPT_DIR/config.json" ]]; then
+  CONFIG_FILE="$SCRIPT_DIR/config.json"
+else
+  CONFIG_FILE=$_default_config
+fi
+
+if [[ -n ${DISTROFETCH_STATE:-} ]]; then
+  STATE_FILE=$DISTROFETCH_STATE
+elif [[ $CONFIG_FILE == "$SCRIPT_DIR/config.json" && -d "$SCRIPT_DIR" && -w "$SCRIPT_DIR" ]]; then
+  STATE_FILE="$SCRIPT_DIR/state.json"
+elif [[ -n $_sudo_state && $CONFIG_FILE == "$_sudo_config" ]]; then
+  STATE_FILE=$_sudo_state
+else
+  STATE_FILE=$_default_state
+fi
+
+CACHE_DIR=${DISTROFETCH_CACHE_DIR:-${XDG_CACHE_HOME:-"$HOME/.cache"}/distrofetch}
+RUNTIME_DIR=${DISTROFETCH_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-"/run/user/$(id -u)"}/distrofetch}
 DRIVER_DIR=${DISTROFETCH_DRIVERS:-"$SCRIPT_DIR/drivers"}
 LOCK_FILE="$RUNTIME_DIR/lock"
 PROGRESS_FILE="$RUNTIME_DIR/progress.json"
@@ -90,7 +125,8 @@ Options:
 
 Environment:
   DISTROFETCH_CONFIG, DISTROFETCH_STATE, DISTROFETCH_DRIVERS
-  XDG_CACHE_HOME, XDG_RUNTIME_DIR
+  DISTROFETCH_CACHE_DIR, DISTROFETCH_RUNTIME_DIR
+  XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR
 EOF
 }
 
