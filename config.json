@@ -353,6 +353,19 @@
       "destinations": [
         "~/isos/rescue"
       ]
+    },
+    {
+      "id": "rescuezilla",
+      "name": "Rescuezilla",
+      "driver": "rescuezilla",
+      "params": {
+        "variant": "noble",
+        "arch": "64bit"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/rescue"
+      ]
     }
   ]
 }

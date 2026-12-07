@@ -135,6 +135,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `systemrescue` | `system-rescue.org` download page + CDN releases | `.iso.sha256` |
 | `gparted` | `gparted.org` stable CHECKSUMS | `CHECKSUMS.TXT` (SHA256) |
 | `clonezilla` | `clonezilla.org` stable release | `CHECKSUMS.TXT` (SHA256) |
+| `rescuezilla` | GitHub releases API | `SHA256SUM` asset |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 
