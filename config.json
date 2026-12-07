@@ -341,6 +341,18 @@
       "destinations": [
         "~/isos/rescue"
       ]
+    },
+    {
+      "id": "clonezilla-live",
+      "name": "Clonezilla Live",
+      "driver": "clonezilla",
+      "params": {
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/rescue"
+      ]
     }
   ]
 }
