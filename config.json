@@ -553,6 +553,18 @@
       ]
     },
     {
+      "id": "mint-xfce",
+      "name": "Linux Mint Xfce",
+      "driver": "mint",
+      "params": {
+        "edition": "xfce"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
