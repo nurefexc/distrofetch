@@ -577,6 +577,19 @@
       ]
     },
     {
+      "id": "fedora-kde",
+      "name": "Fedora KDE",
+      "driver": "fedora",
+      "params": {
+        "variant": "KDE",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
