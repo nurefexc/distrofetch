@@ -317,6 +317,18 @@
       "destinations": [
         "~/isos/cachyos"
       ]
+    },
+    {
+      "id": "systemrescue",
+      "name": "SystemRescue",
+      "driver": "systemrescue",
+      "params": {
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/rescue"
+      ]
     }
   ]
 }

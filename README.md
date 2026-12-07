@@ -132,6 +132,7 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `mxlinux` | SourceForge `best_release.json` | release `sha256sum` |
 | `endeavouros` | EndeavourOS mirror directory listing | `.sha512sum` sidecar |
 | `cachyos` | `mirror.cachyos.org` dated ISO directories | `.iso.sha256` sidecar |
+| `systemrescue` | `system-rescue.org` download page + CDN releases | `.iso.sha256` |
 
 Every driver implements only `check`; download, verification, and copying are shared by the orchestrator. The checksum field may be SHA-256 or SHA-512 hex.
 
