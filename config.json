@@ -590,6 +590,19 @@
       ]
     },
     {
+      "id": "fedora-xfce",
+      "name": "Fedora Xfce",
+      "driver": "fedora",
+      "params": {
+        "variant": "Xfce",
+        "arch": "x86_64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
+    },
+    {
       "id": "nobara-desktop",
       "name": "Nobara",
       "driver": "nobara",
