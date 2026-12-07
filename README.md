@@ -117,7 +117,14 @@ Exit codes: `0` success, `1` runtime/config/lock error, `2` partial failure (one
 | `fedora` | `getfedora.org/releases.json` (listing fallback) | `sha256` / `*-CHECKSUM` |
 | `mint` | `mirrors.edge.kernel.org/linuxmint/stable/` | `sha256sum.txt` |
 | `puppy` | `distro.ibiblio.org/puppylinux/puppy-bookwormpup/BookwormPup64/` | `<iso>.iso-checksum.txt` |
-| `ubuntu` | `releases.ubuntu.com` / `cdimage.ubuntu.com` (Ubuntu + official flavors) | `SHA256SUMS` |
+| `ubuntu` | `releases.ubuntu.com` (Ubuntu Desktop) | `SHA256SUMS` |
+| `kubuntu` | `cdimage.ubuntu.com/kubuntu` | `SHA256SUMS` |
+| `lubuntu` | `cdimage.ubuntu.com/lubuntu` | `SHA256SUMS` |
+| `xubuntu` | `cdimage.ubuntu.com/xubuntu` | `SHA256SUMS` |
+| `ubuntu-mate` | `cdimage.ubuntu.com/ubuntu-mate` | `SHA256SUMS` |
+| `ubuntu-budgie` | `cdimage.ubuntu.com/ubuntu-budgie` | `SHA256SUMS` |
+| `ubuntustudio` | `cdimage.ubuntu.com/ubuntustudio` | `SHA256SUMS` |
+| `edubuntu` | `cdimage.ubuntu.com/edubuntu` | `SHA256SUMS` |
 | `zorin` | `mirror.webworld.ie/zorinos/` directory listings | `SHA256SUMS.txt` |
 | `opensuse` | `download.opensuse.org` (Tumbleweed/Leap) | `.sha256` / `.sha512` sidecar |
 | `popos` | `api.pop-os.org` build API | API `sha_sum` |

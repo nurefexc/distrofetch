@@ -109,7 +109,6 @@
       "name": "Ubuntu Desktop",
       "driver": "ubuntu",
       "params": {
-        "flavor": "ubuntu",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -122,9 +121,8 @@
     {
       "id": "kubuntu-desktop",
       "name": "Kubuntu",
-      "driver": "ubuntu",
+      "driver": "kubuntu",
       "params": {
-        "flavor": "kubuntu",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -137,9 +135,8 @@
     {
       "id": "lubuntu-desktop",
       "name": "Lubuntu",
-      "driver": "ubuntu",
+      "driver": "lubuntu",
       "params": {
-        "flavor": "lubuntu",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -152,9 +149,8 @@
     {
       "id": "xubuntu-desktop",
       "name": "Xubuntu",
-      "driver": "ubuntu",
+      "driver": "xubuntu",
       "params": {
-        "flavor": "xubuntu",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -167,9 +163,8 @@
     {
       "id": "ubuntu-mate",
       "name": "Ubuntu MATE",
-      "driver": "ubuntu",
+      "driver": "ubuntu-mate",
       "params": {
-        "flavor": "ubuntumate",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -182,9 +177,8 @@
     {
       "id": "ubuntu-budgie",
       "name": "Ubuntu Budgie",
-      "driver": "ubuntu",
+      "driver": "ubuntu-budgie",
       "params": {
-        "flavor": "ubuntubudgie",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -197,9 +191,8 @@
     {
       "id": "ubuntu-studio",
       "name": "Ubuntu Studio",
-      "driver": "ubuntu",
+      "driver": "ubuntustudio",
       "params": {
-        "flavor": "ubuntustudio",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
@@ -212,9 +205,8 @@
     {
       "id": "edubuntu",
       "name": "Edubuntu",
-      "driver": "ubuntu",
+      "driver": "edubuntu",
       "params": {
-        "flavor": "edubuntu",
         "release": "lts",
         "variant": "desktop",
         "arch": "amd64"
