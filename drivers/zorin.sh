@@ -8,6 +8,7 @@
 #   arch:    64-bit (default)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -59,4 +60,4 @@ read -r sha filename version <<<"$line"
 [[ $sha =~ ^[0-9a-fA-F]{64}$ ]] || df_die "invalid SHA256 for $filename"
 [[ $filename == *.iso ]] || df_die "invalid filename in checksum list: $filename"
 
-df_emit_check "$version" "$filename" "$mirror/$series/$filename" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')"
+df_emit_check "$version" "$filename" "$mirror/$series/$filename" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"

@@ -7,6 +7,7 @@
 #   arch:    x86_64 (default)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -46,5 +47,5 @@ fi
 read -r sha _name _ <<<"$sums"
 [[ $sha =~ ^[0-9a-fA-F]{64}$ ]] || df_die "invalid SHA256 for CachyOS $filename"
 
-df_emit_check "$build" "$filename" "${dir}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')" \
+df_emit_check "$build" "$filename" "${dir}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')" \
   "$(jq -n --arg sig "${dir}${filename}.sig" --arg cf "${dir}${filename}.sha256" '{sig_url:$sig, sig_type:"file-detached", checksum_file_url:$cf}')"

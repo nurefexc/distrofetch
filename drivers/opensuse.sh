@@ -8,6 +8,7 @@
 #   arch:    x86_64 (default)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -38,7 +39,7 @@ case $variant in
     # Snapshot filename carries the version, e.g. ...-Snapshot20261204-Media.iso
     version=$(printf '%s\n' "$filename" | sed -n 's/.*Snapshot\([0-9]\+\).*/\1/p')
     [[ -n $version ]] || version="current"
-    df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')"
+    df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"
     ;;
   leap)
     [[ -n $image ]] || image=offline
@@ -57,15 +58,13 @@ case $variant in
     esac
     # Leap 16.x publishes sha512 (not sha256) for installer images.
     sums=$(df_fetch "${base}${filename}.sha512" 2>/dev/null || true)
-    algo=sha512
     if [[ -z $sums ]]; then
       sums=$(df_fetch "${base}${filename}.sha256" 2>/dev/null || true)
-      algo=sha256
     fi
     [[ -n $sums ]] || df_die "cannot fetch openSUSE Leap checksum for $filename"
     read -r sha _filename _ <<<"$sums"
     [[ -n ${sha:-} ]] || df_die "cannot parse openSUSE Leap checksum"
-    df_emit_check "$release" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')"
+    df_emit_check "$release" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"
     ;;
   *)
     df_die "unsupported openSUSE variant: $variant (allowed: tumbleweed, leap)"

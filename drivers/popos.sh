@@ -8,6 +8,7 @@
 #   arch:    amd64 (default)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -37,4 +38,4 @@ filename=$(basename -- "${url%%\?*}")
 full_version="$version"
 [[ -n $build && $build != "null" ]] && full_version="${version}-${build}"
 
-df_emit_check "$full_version" "$filename" "$url" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')"
+df_emit_check "$full_version" "$filename" "$url" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"

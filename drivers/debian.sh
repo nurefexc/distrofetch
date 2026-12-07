@@ -5,6 +5,7 @@
 # params: arch (default amd64), variant (default netinst)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -35,7 +36,7 @@ for base in \
 
   version=${filename#debian-}
   version=${version%%-"${arch}"-"${variant}".iso}
-  df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')" \
+  df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')" \
     "$(jq -n --arg cf "${base}SHA256SUMS" --arg cs "${base}SHA256SUMS.sign" '{checksum_file_url:$cf, checksum_sig_url:$cs, sig_type:"checksum-file-detached"}')"
   exit 0
 done

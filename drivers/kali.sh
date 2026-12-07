@@ -7,6 +7,7 @@
 #   arch:  amd64 (default)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -36,9 +37,9 @@ line=$(awk -v image="$image" -v arch="$arch" '
 
 read -r sha filename <<<"$line"
 version=${filename#kali-linux-}
-version=${version%-${image}-${arch}.iso}
+version=${version%-"${image}"-"${arch}".iso}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || df_die "cannot parse Kali version from: $filename"
 [[ $sha =~ ^[0-9a-fA-F]{64}$ ]] || df_die "invalid SHA256 for $filename"
 
-df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')" \
+df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')" \
   "$(jq -n --arg cf "${base}SHA256SUMS" --arg cs "${base}SHA256SUMS.gpg" '{checksum_file_url:$cf, checksum_sig_url:$cs, sig_type:"checksum-file-detached"}')"

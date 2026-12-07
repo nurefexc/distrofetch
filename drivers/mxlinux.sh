@@ -9,6 +9,7 @@
 #   arch:    x64 (default)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -42,7 +43,7 @@ if [[ $channel == final ]]; then
     [[ $sha =~ ^[0-9a-fA-F]{64}$ ]] || continue
     version=$(printf '%s\n' "$filename" | sed -n 's/^MX-\([0-9][0-9.]*\).*/\1/p')
     [[ -n $version ]] || version="$filename"
-    df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')" \
+    df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')" \
       "$(jq -n --arg cf "${base}${filename}.sha256" --arg sig "${base}${filename}.sig" '{checksum_file_url:$cf, sig_url:$sig, sig_type:"file-detached"}')"
     exit 0
   done
@@ -64,4 +65,4 @@ fi
 version=$(printf '%s\n' "$filename" | sed -n 's/^MX-\([0-9][0-9.]*\).*/\1/p')
 [[ -n $version ]] || version="$filename"
 url="https://sourceforge.net/projects/${project}/files/${path}/download"
-df_emit_check "$version" "$filename" "$url" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')"
+df_emit_check "$version" "$filename" "$url" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"

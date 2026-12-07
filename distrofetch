@@ -108,6 +108,7 @@ while (($#)); do
     run) MODE=run ;;
     status|list) MODE=status ;;
     verify) MODE=verify ;;
+    # shellcheck disable=SC2100
     check|remote-status) MODE=remote-status ;;
     check-config|config-check) MODE=check-config ;;
     prune) MODE=prune ;;
@@ -378,7 +379,7 @@ if [[ $MODE == verify ]]; then
         for p in "${candidates[@]}"; do
           [[ -f $p ]] || continue
           checked_path=$p
-          actual=$($cmd "$p" 2>/dev/null | awk '{print $1}' | tr 'A-Z' 'a-z')
+          actual=$($cmd "$p" 2>/dev/null | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
           if [[ $actual == "$sha" ]]; then
             status="ok"
             break
@@ -1001,7 +1002,7 @@ process_item() {
 
   progress_item verifying 100 "$ITEM_ID" "$name" "$idx" "$total_items" 0 0 || true
   df_log "[$idx/$total_items] $name: verifying checksum"
-  actual_sha=$("$checksum_cmd" "$cached" 2>/dev/null | awk '{print $1}' | tr 'A-Z' 'a-z')
+  actual_sha=$("$checksum_cmd" "$cached" 2>/dev/null | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
   if [[ $actual_sha != "$sha256" ]]; then
     ITEM_ERROR="Checksum mismatch ($checksum_cmd): expected $sha256, got ${actual_sha:-none}"
     rm -f -- "$cached"
@@ -1052,6 +1053,7 @@ process_item() {
     rm -f -- "$cached"
   fi
 
+  # shellcheck disable=SC2016
   if ! df_jq_update "$STATE_FILE" \
       '.installed = (.installed // {}) | .installed[$id] = {
         version: $version, filename: $filename, sha256: $sha, updated_at: $now

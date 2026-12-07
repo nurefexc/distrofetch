@@ -6,6 +6,7 @@
 # The orchestrator performs the actual download; this script only emits check JSON.
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -22,7 +23,7 @@ if [[ -n $api_json ]] && jq -e '.releases | type == "array"' >/dev/null 2>&1 <<<
   if [[ -n $row ]] && jq -e '(.version // "") != "" and (.iso_url // "") != "" and ((.sha256_sum // "") | test("^[0-9a-fA-F]{64}$"))' >/dev/null 2>&1 <<<"$row"; then
     version=$(jq -r '.version' <<<"$row")
     path=$(jq -r '.iso_url' <<<"$row")
-    sha=$(jq -r '.sha256_sum' <<<"$row" | tr 'A-Z' 'a-z')
+    sha=$(jq -r '.sha256_sum' <<<"$row" | tr '[:upper:]' '[:lower:]')
     filename=${path##*/}
     df_emit_check "$version" "$filename" "${mirror}${path}" "$sha" \
       "$(jq -n --arg sig "${mirror}${path}.sig" --arg cf "${mirror}${path%/*}/sha256sums.txt" '{sig_url:$sig, sig_type:"file-detached", checksum_file_url:$cf}')"
@@ -45,7 +46,7 @@ for base in \
   [[ -n $sha ]] || continue
   version=${filename#archlinux-}
   version=${version%%-x86_64.iso}
-  df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')" \
+  df_emit_check "$version" "$filename" "${base}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')" \
     "$(jq -n --arg sig "${base}${filename}.sig" --arg cf "${base}sha256sums.txt" '{sig_url:$sig, sig_type:"file-detached", checksum_file_url:$cf}')"
   exit 0
 done

@@ -6,13 +6,14 @@
 # params: variant (default Workstation), arch (default x86_64)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
 params=${2:-'{}'}
 
 arch=$(jq -r '.arch // "x86_64"' <<<"$params")
-variant=$(jq -r '.variant // "Workstation"' <<<"$params" | tr 'A-Z' 'a-z')
+variant=$(jq -r '.variant // "Workstation"' <<<"$params" | tr '[:upper:]' '[:lower:]')
 [[ $arch =~ ^[a-zA-Z0-9_]+$ ]] || df_die "invalid arch parameter: $arch"
 [[ $variant == workstation ]] || df_die "this driver supports only Workstation: $variant"
 

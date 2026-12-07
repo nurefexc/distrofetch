@@ -6,6 +6,7 @@
 #   mirror: base mirror URL (default: https://mirror.alpix.eu/endeavouros/iso/)
 
 set -uo pipefail
+# shellcheck source=../lib/common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 [[ ${1:-} == check ]] || df_die "usage: $(basename "$0") check <params_json>"
@@ -61,4 +62,4 @@ done
 
 extra=$(jq -n --arg sig "${mirror}${filename}.sig" --arg cf "$checksum_file_url" \
   '{sig_url:$sig, sig_type:"file-detached"} + (if $cf != "" then {checksum_file_url:$cf} else {} end)')
-df_emit_check "$version" "$filename" "${mirror}${filename}" "$(printf '%s' "$sha" | tr 'A-Z' 'a-z')" "$extra"
+df_emit_check "$version" "$filename" "${mirror}${filename}" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')" "$extra"
