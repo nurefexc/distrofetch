@@ -513,6 +513,18 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "nobara-desktop",
+      "name": "Nobara",
+      "driver": "nobara",
+      "params": {
+        "edition": "Desktop"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
