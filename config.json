@@ -501,6 +501,18 @@
       "destinations": [
         "~/isos/privacy"
       ]
+    },
+    {
+      "id": "linux-lite",
+      "name": "Linux Lite",
+      "driver": "linuxlite",
+      "params": {
+        "arch": "64bit"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
