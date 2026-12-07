@@ -488,6 +488,19 @@
       "destinations": [
         "~/isos/privacy"
       ]
+    },
+    {
+      "id": "parrot-security",
+      "name": "Parrot OS Security",
+      "driver": "parrot",
+      "params": {
+        "edition": "security",
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/privacy"
+      ]
     }
   ]
 }

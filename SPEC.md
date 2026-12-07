@@ -136,7 +136,7 @@ It prints exactly one JSON object to stdout:
 
 Downloading is **not** implemented per driver. The orchestrator owns the single curl wrapper, progress parsing, checksum verification, and copying. A custom download method is only needed when a distro cannot be handled by a plain HTTPS URL, which none of the built-in drivers require.
 
-Supported distributions: Arch Linux, Debian, Manjaro (editions), Fedora Workstation, Linux Mint (editions), Puppy Linux (BookwormPup64), Ubuntu, Kubuntu, Lubuntu, Xubuntu, Ubuntu MATE, Ubuntu Budgie, Ubuntu Studio, Edubuntu (separate drivers), Zorin OS, openSUSE (Tumbleweed, Leap), Pop!_OS, Kali Linux, MX Linux, EndeavourOS, CachyOS, SystemRescue, GParted Live, Clonezilla Live, Rescuezilla, antiX, Alpine Linux, Void Linux, NixOS, Ubuntu Server (ubuntu driver variant), Proxmox VE, AlmaLinux, Rocky Linux, Tails.
+Supported distributions: Arch Linux, Debian, Manjaro (editions), Fedora Workstation, Linux Mint (editions), Puppy Linux (BookwormPup64), Ubuntu, Kubuntu, Lubuntu, Xubuntu, Ubuntu MATE, Ubuntu Budgie, Ubuntu Studio, Edubuntu (separate drivers), Zorin OS, openSUSE (Tumbleweed, Leap), Pop!_OS, Kali Linux, MX Linux, EndeavourOS, CachyOS, SystemRescue, GParted Live, Clonezilla Live, Rescuezilla, antiX, Alpine Linux, Void Linux, NixOS, Ubuntu Server (ubuntu driver variant), Proxmox VE, AlmaLinux, Rocky Linux, Tails, Parrot OS.
 
 ## 5. Orchestrator behavior
 
