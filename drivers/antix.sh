@@ -29,5 +29,5 @@ readme=$(df_fetch "${base}README.txt/download" 2>/dev/null || df_fetch "${base}R
 sha=$(printf '%s\n' "$readme" | awk -v f="$filename" 'BEGIN{insha=0} /^sha256:/{insha=1; next} /^md5/{insha=0} insha && $2==f {print $1; exit}')
 [[ $sha =~ ^[0-9a-fA-F]{64}$ ]] || df_die "cannot find antiX SHA256 for $filename"
 
-url="https://downloads.sourceforge.net/antix-linux/antiX-${version}/${filename}"
+url="https://sourceforge.net/projects/antix-linux/files/Final/antiX-${version}/${filename}/download"
 df_emit_check "$version" "$filename" "$url" "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"
