@@ -392,6 +392,20 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "void-live-base",
+      "name": "Void Linux",
+      "driver": "void",
+      "params": {
+        "arch": "x86_64",
+        "libc": "glibc",
+        "edition": "base"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
