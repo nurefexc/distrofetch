@@ -329,6 +329,18 @@
       "destinations": [
         "~/isos/rescue"
       ]
+    },
+    {
+      "id": "gparted-live",
+      "name": "GParted Live",
+      "driver": "gparted",
+      "params": {
+        "arch": "amd64"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/rescue"
+      ]
     }
   ]
 }
