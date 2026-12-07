@@ -460,6 +460,20 @@
       "destinations": [
         "~/isos/linux"
       ]
+    },
+    {
+      "id": "rocky-linux",
+      "name": "Rocky Linux",
+      "driver": "rocky",
+      "params": {
+        "major": "10",
+        "arch": "x86_64",
+        "edition": "minimal"
+      },
+      "enabled": true,
+      "destinations": [
+        "~/isos/linux"
+      ]
     }
   ]
 }
