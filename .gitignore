@@ -1,0 +1,19 @@
+# Runtime state (local installation state; do not commit)
+state.json
+*.state.json
+
+# Runtime/cache/download artifacts
+*.part
+*.tmp
+*.tmp.*
+*.iso
+*.img
+*.raw
+*.zsync
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
