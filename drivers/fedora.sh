@@ -27,7 +27,7 @@ if [[ -n $api ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$api"; then
       | select(
           (.version | test("^[0-9]+$"))
           and .arch == $a
-          and ((.variant | ascii_downcase) == $v)
+          and (((.variant | ascii_downcase) == $v) or ((.subvariant | ascii_downcase) == $v))
           and (.link | test("\\.iso$"))
           and ((.subvariant | ascii_downcase) != "ociarchive")
         )
@@ -54,7 +54,12 @@ release=$(printf '%s\n' "$index" | grep -oE 'href="[0-9]+/"' | sed -E 's/.*"([0-
 [[ -n $release ]] || df_die "no Fedora release found"
 
 iso_dir="${base}${release}/${variant}/${arch}/iso/"
-listing=$(df_fetch "$iso_dir" 2>/dev/null) || df_die "cannot fetch Fedora ISO listing: $iso_dir"
+listing=$(df_fetch "$iso_dir" 2>/dev/null || true)
+if [[ -z $listing ]]; then
+  iso_dir="${base}${release}/Spins/${arch}/iso/"
+  listing=$(df_fetch "$iso_dir" 2>/dev/null || true)
+fi
+[[ -n $listing ]] || df_die "cannot fetch Fedora ISO listing for $variant ($release)"
 names=$(sed -nE 's/.*href="([^"]+)".*/\1/p' <<<"$listing" | sed -E 's#.*/##')
 filename=$(printf '%s\n' "$names" | grep -E "^Fedora-.*-${arch}\\.iso$" | sort -V | tail -n 1)
 [[ -n $filename ]] || df_die "no Fedora $variant ISO found for release $release"
